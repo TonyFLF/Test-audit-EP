@@ -13,6 +13,7 @@ est celui d'origine, simplement sorti de la page HTML pour pouvoir être modifi�
 | `index.html` | Écrans et structure de la page |
 | `css/style.css` | Apparence |
 | `js/app.js` | Toute la logique (carte, formulaires, photos, hors-ligne, synchronisation) |
+| `js/auth.js` | Code d'accès à 4 chiffres par intervenant (pavé numérique, jeton, session expirée, connexion hors-ligne) |
 | `sw.js` | Service worker : appli utilisable hors-ligne + fonds de carte téléchargés |
 | `manifest.json` | Installation sur l'écran d'accueil |
 | `icons/` | Icônes (recréées : l'original n'était pas dans l'archive, remplace-les si tu as les tiens) |
@@ -31,6 +32,27 @@ relié à une feuille Google Sheets. Son adresse est dans `js/app.js`, constante
   Sinon, il faut recréer un script sur ton compte (je peux le faire si tu me donnes la structure du Sheet),
   puis remplacer `SCRIPT_URL`.
 
+
+## Accès par code et chantiers (onglets du Sheet)
+
+Le script Apps Script (`AppsScript.gs`, à coller dans l'éditeur du Sheet) ajoute un menu **Audit EP** dans le Sheet.
+
+| Onglet | Contenu |
+|---|---|
+| `Accès` | Un intervenant par ligne (code haché, jamais en clair). Géré par *Audit EP → Accès intervenants*. Aucune requête de l'appli ne peut le lire. |
+| `Config` | **Une ligne par chantier** (colonne *Chantier*) : listes de choix, champs personnalisés, couleurs, ordre des champs. La ligne **★ MODÈLE** est la configuration copiée dans chaque *nouveau* chantier. La liste des chantiers de l'appli = les noms de cette colonne. |
+| `Trames` | Chaque trame appartient à un chantier (colonne *Chantier*, liste déroulante). Un même nom de trame peut exister dans plusieurs chantiers. |
+| `Points Lumineux`, `Armoires` | Colonne *Chantier* comme avant. |
+
+**Mise en place (une seule fois, dans cet ordre)** : 1) coller le nouveau script et recharger le Sheet ; 2) menu *Audit EP → Chantiers → Migrer vers les chantiers* ; 3) mettre en ligne les fichiers de l'appli ; 4) *Audit EP → Accès intervenants → Code obligatoire* quand tout fonctionne.
+Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut plus enregistrer les trames : mettre l'appli à jour pour tout le monde.
+
+**Au quotidien**
+- *Nouveau chantier* : depuis l'appli (écran de connexion, « ＋ Nouveau chantier… ») ou depuis le Sheet (*Audit EP → Chantiers → Nouveau chantier*). Il démarre avec la configuration du ★ MODÈLE ; ensuite il est modifié sans toucher aux autres.
+- *Modèle* : Réglages → « ⭐ Utiliser comme modèle des nouveaux chantiers » (copie les listes, champs personnalisés, couleurs et ordre du chantier courant ; pas les trames).
+- *Renommer* : *Audit EP → Chantiers → Renommer un chantier* (points, armoires, trames, config et dossier Drive). Synchroniser d'abord tous les appareils.
+- *Retirer un chantier de la liste* : Réglages → « 🗑 Retirer ce chantier de la liste » (supprime seulement sa ligne Config ; points, armoires et trames restent dans le Sheet).
+
 ## Mettre en ligne (GitHub Pages)
 
 1. https://github.com/new → nom du dépôt : `AUDIT-PEEEPS`, **Public**, ne coche rien d'autre → *Create repository*.
@@ -43,7 +65,7 @@ relié à une feuille Google Sheets. Son adresse est dans `js/app.js`, constante
 ## Après une modification
 
 - Le service worker sert toujours la version la plus récente quand il y a du réseau.
-  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (`'v1'` → `'v2'`).
+  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (actuellement `'v3'`).
 - Les données saisies restent dans le navigateur de chaque appareil (IndexedDB) tant qu'elles ne sont pas synchronisées.
   **Ne vide pas les données du site** sur un téléphone qui a des points non synchronisés.
 
