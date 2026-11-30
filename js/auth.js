@@ -278,3 +278,4 @@
   window.reauthSubmit = reauthSubmit;
   window.reauthLater = reauthLater;
 })();
+if (typeof __mark === 'function') __mark('auth.js');   // repère de diagnostic
