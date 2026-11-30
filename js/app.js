@@ -396,7 +396,11 @@ window.addEventListener('pagehide', () => { if (_saveTimer) _saveLocalNow(); });
 async function loadLocal() {
   try {
     const pts = await DB.all('points');
-    if (pts && pts.length) { state.points = pts; return; }
+    if (pts && pts.length) {
+      // la base de l'appareil peut contenir plusieurs chantiers : on n'expose que celui de la session
+      state.points = pts.filter(p => String(p.chantier || '') === String(state.chantier || ''));
+      return;
+    }
     // migration unique depuis l'ancien localStorage si présent
     const d = localStorage.getItem('audit_ep_points');
     if (d) { state.points = JSON.parse(d); await DB.putAllPoints(state.points); }
@@ -408,13 +412,19 @@ function migrateLegacyLocalStorage() {
 
 // ── STOCKAGE LOCAL ARMOIRES ──
 function saveLocalArmoires() {
+  const ch = String(state.chantier || '');
   const db_save = async () => {
     const db = await DB.open();
     return new Promise((res, rej) => {
       const t = db.transaction('armoires', 'readwrite');
       const s = t.objectStore('armoires');
-      s.clear();
-      state.armoires.forEach(a => s.put(a));
+      // on ne remplace que les armoires du chantier courant (celles des autres chantiers restent intactes)
+      const cur = s.openCursor();
+      cur.onsuccess = (e) => {
+        const c = e.target.result;
+        if (c) { if (!ch || String(c.value.chantier || '') === ch) c.delete(); c.continue(); }
+        else { state.armoires.forEach(a => s.put(a)); }
+      };
       t.oncomplete = () => res(true);
       t.onerror = () => rej(t.error);
     });
@@ -424,14 +434,15 @@ function saveLocalArmoires() {
 async function loadLocalArmoires() {
   try {
     const arms = await DB.all('armoires');
-    if (arms && arms.length) state.armoires = arms;
+    state.armoires = (arms || []).filter(a => String(a.chantier || '') === String(state.chantier || ''));
   } catch (e) { console.error('loadArmoires', e); }
 }
 
 // ── LOGIN ──
 // ── Chantiers dynamiques (liste partagée entre appareils via la Config) ──
-function backToLogin() {
-  if (!confirm('Revenir à la page de connexion ?\n(Vos données restent enregistrées et synchronisées.)')) return;
+function backToLogin(skipConfirm) {
+  if (skipConfirm !== true && !confirm('Revenir à la page de connexion ?\n(Vos données restent enregistrées et synchronisées.)')) return;
+  if (_saveTimer) { clearTimeout(_saveTimer); _saveLocalNow(); }     // enregistre tout de suite ce qui était en attente
   if (typeof authLogout === 'function') authLogout();          // coupe la session (jeton effacé)
   const lc = document.getElementById('login-code'); if (lc) lc.value = '';
   document.querySelectorAll('.screen').forEach(sc => sc.classList.remove('active'));
@@ -441,46 +452,100 @@ function backToLogin() {
   const bn = document.getElementById('bottom-nav'); if (bn) bn.style.display = 'none';
   populateChantierSelect('');
 }
+/* ═══════════ CHANTIERS : liste partagée, un chantier = ses données, sa config, ses trames ═══════════
+   La liste vient de l'onglet Config du Sheet (une ligne par chantier). Elle est gardée sur l'appareil
+   pour pouvoir s'afficher avant la connexion ; elle est rafraîchie à chaque connexion et à chaque synchro. */
+const CHANTIERS_DEFAULT = ['Guadeloupe', 'Ménilles', 'Béziers Sud', 'Montpellier Est', 'Nîmes Centre'];
+const MODELE_CHANTIER = '★ MODÈLE';        // nom de la ligne « modèle » de l'onglet Config
+let CHANTIERS = CHANTIERS_DEFAULT.slice();
+let CHANTIERS_PENDING = [];                // créés sur cet appareil, pas encore enregistrés dans le Sheet
+let _chantiersServer = null;               // null = inconnu · false = Sheet pas encore migré · true = migré
+let _migreWarned = false;
+
+function _sortFr(a) { return a.sort((x, y) => x.localeCompare(y, 'fr')); }
+async function loadChantiersCache() {
+  try {
+    const rec = await DB.get('meta', 'chantiers');
+    if (rec && Array.isArray(rec.list) && rec.list.length) {
+      CHANTIERS = rec.list.slice();
+      CHANTIERS_PENDING = Array.isArray(rec.pending) ? rec.pending.slice() : [];
+      return;
+    }
+    const old = await DB.get('meta', 'config');          // appareil d'avant : l'ancienne liste vivait dans la config globale
+    if (old && old.v && Array.isArray(old.v.chantiers) && old.v.chantiers.length) CHANTIERS = old.v.chantiers.slice();
+  } catch (e) {}
+}
+async function saveChantiersCache() {
+  try { await DB.put('meta', { k: 'chantiers', list: CHANTIERS, pending: CHANTIERS_PENDING }); } catch (e) {}
+}
+// Liste reçue du serveur. Liste vide = Sheet pas encore migré → on garde la liste locale et on n'écrit rien dans Config.
+async function applyServerChantiers(list) {
+  if (!Array.isArray(list)) return;
+  _chantiersServer = list.length > 0;
+  if (!list.length) return;
+  CHANTIERS_PENDING = CHANTIERS_PENDING.filter(n => !list.includes(n));
+  CHANTIERS = _sortFr(Array.from(new Set(list.concat(CHANTIERS_PENDING))));
+  await saveChantiersCache();
+  if (!state.chantier) populateChantierSelect((document.getElementById('login-chantier') || {}).value || '');
+}
+async function syncChantiers() {
+  if (!navigator.onLine) return;
+  try {
+    const res = await fetch(SCRIPT_URL + '?action=chantiers');
+    const data = await res.json();
+    if (!data.error) await applyServerChantiers(data.chantiers);
+  } catch (e) { console.warn('chantiers:', e); }
+}
+function _warnNonMigre() {
+  if (_migreWarned) return; _migreWarned = true;
+  showToast('Sheet pas encore migré : menu « Audit EP → Chantiers → Migrer » (réglages non partagés en attendant)', 'error');
+}
 function populateChantierSelect(selected) {
   const sel = document.getElementById('login-chantier');
   if (!sel) return;
-  const list = (CONFIG && Array.isArray(CONFIG.chantiers) && CONFIG.chantiers.length)
-    ? CONFIG.chantiers : CONFIG_DEFAULT.chantiers;
+  const list = CHANTIERS.slice();
+  if (selected && !list.includes(selected)) list.push(selected);
   sel.innerHTML = '<option value="">-- Sélectionner --</option>' +
     list.map(c => `<option${c === selected ? ' selected' : ''}>${escapeHtml(c)}</option>`).join('') +
     '<option value="__new">＋ Nouveau chantier…</option>';
   if (selected) sel.value = selected;
 }
-async function deleteChantierFromLogin() {
-  const sel = document.getElementById('login-chantier');
-  const name = sel.value;
-  if (!name || name === '__new') { showToast('Sélectionnez d\u2019abord un chantier', 'error'); return; }
-  if (!confirm('Retirer le chantier « ' + name + ' » de la liste ?\n\nLes points et photos déjà dans le Sheet ne sont PAS supprimés — seul le chantier disparaît de la liste de connexion.')) return;
-  CONFIG.chantiers = (CONFIG.chantiers || CONFIG_DEFAULT.chantiers).filter(c => c !== name);
-  await saveConfig();
-  populateChantierSelect('');
-  showToast('Chantier « ' + name + ' » retiré de la liste', 'success');
-}
 async function addChantierFromLogin(sel) {
-  const name = (prompt('Nom du nouveau chantier (commune) :') || '').trim();
+  const name = (prompt('Nom du nouveau chantier (commune) :') || '').trim().replace(/\s+/g, ' ');
   if (!name) { sel.value = ''; return; }
-  if (!Array.isArray(CONFIG.chantiers)) CONFIG.chantiers = CONFIG_DEFAULT.chantiers.slice();
-  if (!CONFIG.chantiers.includes(name)) {
-    CONFIG.chantiers.push(name);
-    CONFIG.chantiers.sort((a, b) => a.localeCompare(b, 'fr'));
-    await saveConfig();          // partagé avec les autres appareils via l'onglet Config
-  }
+  if (name === MODELE_CHANTIER) { showToast('Ce nom est réservé', 'error'); sel.value = ''; return; }
+  const exist = CHANTIERS.find(c => c.toLowerCase() === name.toLowerCase());
+  if (exist) { populateChantierSelect(exist); showToast('Ce chantier existe déjà — sélectionné', ''); return; }
+  CHANTIERS.push(name); _sortFr(CHANTIERS);
+  if (!CHANTIERS_PENDING.includes(name)) CHANTIERS_PENDING.push(name);
+  await saveChantiersCache();
   populateChantierSelect(name);
-  showToast('Chantier « ' + name + ' » créé — vous pouvez vous connecter', 'success');
+  showToast('Chantier « ' + name + ' » créé — il démarre avec la configuration du modèle', 'success');
 }
-// Au démarrage : charge la config locale pour remplir la liste avant la connexion
-(async function preloadChantiers() {
+// Retire le chantier COURANT de la liste (depuis les Réglages : il faut être connecté)
+async function removeCurrentChantier() {
+  const name = state.chantier;
+  if (!name) return;
+  if (!navigator.onLine) { showToast('Connexion requise pour retirer un chantier', 'error'); return; }
+  if (!confirm('Retirer le chantier « ' + name + ' » de la liste ?\n\nSa configuration est supprimée.\nLes points, armoires et trames restent dans le Sheet : ils réapparaissent si un chantier du même nom est recréé.')) return;
   try {
-    const rec = await DB.get('meta', 'config');
-    if (rec && rec.v && Array.isArray(rec.v.chantiers) && rec.v.chantiers.length) {
-      CONFIG.chantiers = rec.v.chantiers;
+    if (_chantiersServer) {
+      const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ action: 'delete', sheet: 'Config', id: 'cfg:' + name }) });
+      const r = await res.json();
+      if (r.error && String(r.error).indexOf('not found') < 0) throw new Error(r.error);
     }
-  } catch (e) {}
+    CHANTIERS = CHANTIERS.filter(c => c !== name);
+    CHANTIERS_PENDING = CHANTIERS_PENDING.filter(c => c !== name);
+    await saveChantiersCache();
+    try { await DB.del('meta', 'config:' + name); await DB.del('meta', 'templates:' + name); } catch (e) {}
+    showToast('Chantier « ' + name + ' » retiré de la liste', 'success');
+    backToLogin(true);
+  } catch (e) { showToast('Échec : ' + e.message, 'error'); }
+}
+// Au démarrage : liste en cache pour la remplir avant la connexion
+(async function preloadChantiers() {
+  await loadChantiersCache();
   populateChantierSelect('');
 })();
 
@@ -489,31 +554,66 @@ async function doLogin() {
   const nom = document.getElementById('login-nom').value.trim();
   const chantier = document.getElementById('login-chantier').value;
   const code = (document.getElementById('login-code').value || '').trim();
-  if (!prenom || !nom || !chantier || !code) { showToast('Remplissez tous les champs', 'error'); return; }
+  const sansChantier = !chantier || chantier === '__new';
+  if (!prenom || !nom || !code) { showToast('Remplissez tous les champs', 'error'); return; }
   // ── Code d'accès : vérifié par le serveur (ou, sans réseau, par l'empreinte gardée sur l'appareil) ──
   const btnLogin = document.querySelector('#screen-login .btn-primary');
   if (btnLogin) { btnLogin.disabled = true; btnLogin.textContent = 'Vérification…'; }
   let auth;
-  try { auth = await authLogin(prenom, nom, code); }
-  finally { if (btnLogin) { btnLogin.disabled = false; btnLogin.textContent = 'Commencer l\'audit'; } }
+  try {
+    if (typeof authLogin !== 'function') throw new Error('js/auth.js n\u2019est pas chargé (fichier absent ou mal placé dans le dépôt)');
+    auth = await authLogin(prenom, nom, code);
+  } catch (err) {
+    console.error('login', err);
+    showToast('Connexion impossible : ' + ((err && err.message) || err), 'error');
+    return;
+  } finally { if (btnLogin) { btnLogin.disabled = false; btnLogin.textContent = 'Commencer l\'audit'; } }
   if (!auth.ok) {
     showToast(auth.msg || 'Connexion refusée', 'error');
     document.getElementById('login-code').value = '';
     return;
   }
+  await applyServerChantiers(auth.chantiers);          // liste des chantiers à jour, reçue du serveur
+  if (sansChantier) {                                   // code valide mais pas de chantier choisi : on laisse choisir
+    populateChantierSelect('');
+    showToast('Code valide — choisissez votre chantier puis validez', 'success');
+    return;                                             // le code reste saisi : il sera re-validé avec le chantier
+  }
   document.getElementById('login-code').value = '';
   if (auth.mode === 'offline') showToast('Connexion hors-ligne — synchronisation au retour du réseau', '');
   state.technicien = auth.nom || (prenom + ' ' + nom);   // nom tel qu'enregistré dans l'onglet Accès
+  if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; try { await DB.putAllPoints(state.points); } catch (e) {} }   // rien ne se perd en changeant de chantier
   state.chantier = chantier;
+  // ── Cloisonnement : on repart de zéro, puis on ne charge QUE les données de ce chantier ──
+  SHEET_TEMPLATES = [];             // les trames sont propres à chaque chantier
+  state.points = []; state.armoires = [];
   await loadLocal();
   await loadLocalArmoires();
-  await loadConfig();
-  await restoreTemplatesLocal();     // trames dispo hors-ligne dès l'ouverture
+  if (navigator.onLine) await Promise.race([syncModele(), new Promise(r => setTimeout(r, 2500))]);   // modèle des nouveaux chantiers
+  await loadConfig();               // config de CE chantier (listes, champs perso, couleurs, ordre)
+  await restoreTemplatesLocal();     // trames de CE chantier dispo hors-ligne dès l'ouverture
+  if (typeof renderTemplatesBar === 'function') renderTemplatesBar();
+  if (typeof renderMasseTplBar === 'function') renderMasseTplBar();
   document.getElementById('map-chantier-label').textContent = chantier;
   document.getElementById('map-technicien-label').textContent = state.technicien;
   document.getElementById('bottom-nav').style.display = 'flex';
   showScreen('map');
-  initMap();
+  const _mapExistait = !!map;       // changement de chantier sans recharger la page
+  try { initMap(); }
+  catch (err) {
+    console.error('initMap', err);
+    const hint = (typeof L === 'undefined') ? ' — lib/leaflet.js n\u2019est pas chargé (absent ou mal placé)' : '';
+    showToast('Carte indisponible : ' + ((err && err.message) || err) + hint, 'error');
+  }
+  if (_mapExistait) {               // la carte existe déjà (autre chantier ouvert avant) : on la rafraîchit
+    try {
+      removeOverlay(false); restoreOverlay();                      // plan client du nouveau chantier
+      refreshMapMarkers();
+      const ll = state.points.filter(p => p.lat && p.lng).map(p => [p.lat, p.lng]);
+      if (ll.length) map.fitBounds(ll, { padding: [40, 40], maxZoom: 18 });
+    } catch (e) { console.warn('rafraîchissement carte', e); }
+    loadFromSheets();
+  }
   updateStatus();
 }
 
@@ -2198,7 +2298,6 @@ const CONFIG_DEFAULT = {
   orderPL: [],    // ordre des champs de la fiche point (vide = ordre d'origine)
   orderARM: [],   // ordre des champs de la fiche armoire
   templates: [],  // trames de fiche : { key, name, thumb, values, custom }
-  chantiers: ['Guadeloupe', 'Ménilles', 'Béziers Sud', 'Montpellier Est', 'Nîmes Centre'],
   updatedAt: 0    // horodatage pour la synchro des réglages entre appareils
 };
 // Correspondance : clé config → <select> du formulaire → libellé lisible
@@ -2219,27 +2318,99 @@ const ARM_LIST_FIELDS = [
 ];
 let CONFIG = JSON.parse(JSON.stringify(CONFIG_DEFAULT));
 
-async function loadConfig() {
+/* ═══════════ CONFIG PAR CHANTIER ═══════════
+   Chaque chantier a SA configuration (listes de choix, champs personnalisés, couleurs, ordre des champs,
+   trames créées dans l'appli). Clé locale : « config:<chantier> » · Sheet : onglet Config, ligne « cfg:<chantier> ».
+   Un NOUVEAU chantier démarre avec le MODÈLE (sinon avec les valeurs types de l'appli). */
+const MODELE_KEYS = ['lists', 'customFields', 'armCustomFields', 'colorField', 'colors', 'orderPL', 'orderARM'];
+function cfgKey() { return 'config:' + (state.chantier || ''); }
+function _modeleFrom(cfg) {
+  const m = {};
+  MODELE_KEYS.forEach(k => { if (cfg[k] !== undefined) m[k] = JSON.parse(JSON.stringify(cfg[k])); });
+  return m;
+}
+async function getModeleLocal() {
+  try { const r = await DB.get('meta', 'modele'); return (r && r.v) ? r.v : null; } catch (e) { return null; }
+}
+async function syncModele() {
+  if (!navigator.onLine) return;
   try {
-    const rec = await DB.get('meta', 'config');
-    if (rec && rec.v) {
-      CONFIG = {
-        lists: Object.assign({}, CONFIG_DEFAULT.lists, rec.v.lists || {}),
-        customFields: Array.isArray(rec.v.customFields) ? rec.v.customFields : [],
-        armCustomFields: Array.isArray(rec.v.armCustomFields) ? rec.v.armCustomFields : [],
-        colorField: rec.v.colorField || CONFIG_DEFAULT.colorField,
-        colors: Object.assign({}, CONFIG_DEFAULT.colors, rec.v.colors || {}),
-        orderPL: Array.isArray(rec.v.orderPL) ? rec.v.orderPL : [],
-        orderARM: Array.isArray(rec.v.orderARM) ? rec.v.orderARM : [],
-        templates: Array.isArray(rec.v.templates) ? rec.v.templates : [],
-        chantiers: Array.isArray(rec.v.chantiers) && rec.v.chantiers.length ? rec.v.chantiers : CONFIG_DEFAULT.chantiers.slice(),
-        updatedAt: Number(rec.v.updatedAt) || 0
-      };
-    }
+    const res = await fetch(SCRIPT_URL + '?sheet=Config&chantier=' + encodeURIComponent(MODELE_CHANTIER));
+    const data = await res.json();
+    if (data.error) return;
+    const row = (data.rows || []).find(r => String(r['ID']) === 'cfg:__modele');
+    if (!row) return;
+    let json = '';
+    for (let i = 1; i <= 20; i++) json += String(row['JSON' + i] || '');
+    if (!json) return;
+    await DB.put('meta', { k: 'modele', v: JSON.parse(json) });
+  } catch (e) { console.warn('modèle:', e); }
+}
+// Envoie une ligne de l'onglet Config (config d'un chantier, ou modèle)
+async function _pushConfigRow(chantierName, id, obj) {
+  const json = JSON.stringify(obj);
+  const CHUNK = 45000;           // limite Google Sheets ≈ 50 000 caractères par cellule
+  if (json.length > CHUNK * 20) throw new Error('Réglages trop volumineux pour le partage — retirez des photos de trames');
+  const data = { 'Chantier': chantierName, 'ID': id, 'Updated': obj.updatedAt || 0 };
+  for (let i = 0; i < 20; i++) data['JSON' + (i + 1)] = json.slice(i * CHUNK, (i + 1) * CHUNK);
+  const res = await fetch(SCRIPT_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ action: 'upsert', sheet: 'Config', id: id, data })
+  });
+  const r = await res.json();
+  if (r.error) throw new Error(r.error);
+  return true;
+}
+async function definirCommeModele() {
+  if (!state.chantier) return;
+  if (!navigator.onLine) { showToast('Connexion requise pour enregistrer le modèle', 'error'); return; }
+  if (_chantiersServer === false) { _warnNonMigre(); return; }
+  if (!confirm('Utiliser la configuration de « ' + state.chantier + ' » comme MODÈLE ?\n\n' +
+    'Les NOUVEAUX chantiers démarreront avec ces caractéristiques et valeurs (listes de choix, champs personnalisés, couleurs, ordre des champs).\n' +
+    'Les chantiers existants ne changent pas. Les trames ne font pas partie du modèle.')) return;
+  const m = _modeleFrom(CONFIG);
+  m.updatedAt = Date.now();
+  try {
+    await DB.put('meta', { k: 'modele', v: m });
+    await _pushConfigRow(MODELE_CHANTIER, 'cfg:__modele', m);
+    showToast('Modèle enregistré ✓ — appliqué aux nouveaux chantiers', 'success');
+  } catch (e) { showToast('Échec enregistrement du modèle : ' + e.message, 'error'); }
+}
+
+async function loadConfig() {
+  let src = null, seeded = false;
+  try {
+    const rec = await DB.get('meta', cfgKey());
+    if (rec && rec.v) src = rec.v;
   } catch (e) {}
+  if (!src) {
+    // 1re ouverture de ce chantier sur cet appareil : on part du MODÈLE ; à défaut de l'ancienne config
+    // globale (avant le cloisonnement) ; à défaut des valeurs types de l'appli.
+    seeded = true;
+    const modele = await getModeleLocal();
+    if (modele) src = Object.assign({}, modele, { templates: [] });
+    else { try { const old = await DB.get('meta', 'config'); if (old && old.v) src = old.v; } catch (e) {} }
+  }
+  if (src) {
+    CONFIG = {
+      lists: Object.assign({}, CONFIG_DEFAULT.lists, src.lists || {}),
+      customFields: Array.isArray(src.customFields) ? JSON.parse(JSON.stringify(src.customFields)) : [],
+      armCustomFields: Array.isArray(src.armCustomFields) ? JSON.parse(JSON.stringify(src.armCustomFields)) : [],
+      colorField: src.colorField || CONFIG_DEFAULT.colorField,
+      colors: Object.assign({}, CONFIG_DEFAULT.colors, src.colors || {}),
+      orderPL: Array.isArray(src.orderPL) ? src.orderPL : [],
+      orderARM: Array.isArray(src.orderARM) ? src.orderARM : [],
+      templates: Array.isArray(src.templates) ? src.templates : [],
+      updatedAt: Number(src.updatedAt) || 0
+    };
+  } else {
+    CONFIG = JSON.parse(JSON.stringify(CONFIG_DEFAULT));     // valeurs types (jamais la config d'un autre chantier)
+    CONFIG.updatedAt = 0;
+  }
   // Garantit la présence des champs personnalisés fournis par défaut (ex : Solaire)
   (CONFIG_DEFAULT.customFields || []).forEach(def => {
-    if (!CONFIG.customFields.some(c => c.key === def.key)) CONFIG.customFields.push(def);
+    if (!CONFIG.customFields.some(c => c.key === def.key)) CONFIG.customFields.push(JSON.parse(JSON.stringify(def)));
   });
   if (!Array.isArray(CONFIG.armCustomFields)) CONFIG.armCustomFields = [];
   if (!CONFIG.colorField) CONFIG.colorField = CONFIG_DEFAULT.colorField;
@@ -2265,19 +2436,19 @@ async function loadConfig() {
     });
     if (propres.length !== CONFIG[prop].length) CONFIG[prop] = propres;
   });
-  if (!CONFIG.updatedAt) {
-    // Config d'avant le partage : horodatage NEUTRE (1) — elle peut amorcer l'onglet Config
-    // s'il est vide, mais ne peut JAMAIS écraser une config réellement enregistrée ailleurs.
+  if (seeded || !CONFIG.updatedAt) {
+    // Horodatage NEUTRE (1) : cette config peut créer la ligne du chantier dans l'onglet Config si elle
+    // n'existe pas, mais ne peut JAMAIS écraser une config réellement enregistrée ailleurs.
     CONFIG.updatedAt = 1;
-    try { await DB.put('meta', { k: 'config', v: CONFIG }); } catch (e) {}
+    try { await DB.put('meta', { k: cfgKey(), v: CONFIG }); } catch (e) {}
   }
   applyConfig();
 }
 async function saveConfig() {
   CONFIG.updatedAt = Date.now();
-  try { await DB.put('meta', { k: 'config', v: CONFIG }); } catch (e) {}
+  try { await DB.put('meta', { k: cfgKey(), v: CONFIG }); } catch (e) {}
   applyConfig();
-  pushConfigToSheets();          // partage les réglages avec les autres appareils
+  pushConfigToSheets();          // partage les réglages de CE chantier avec les autres appareils
 }
 function fillSelect(sel, options) {
   if (!sel) return;
@@ -2674,7 +2845,7 @@ function _findHeaderKey(row, names){
 async function restoreTemplatesLocal(){
   if (SHEET_TEMPLATES.length) return;
   try {
-    const rec = await DB.get('meta', 'templates');
+    const rec = await DB.get('meta', 'templates:' + (state.chantier || ''));
     if (rec && Array.isArray(rec.v) && rec.v.length) {
       SHEET_TEMPLATES = rec.v;
       if (typeof renderTemplatesBar === 'function') renderTemplatesBar();
@@ -2685,11 +2856,13 @@ async function restoreTemplatesLocal(){
 async function loadTemplatesFromSheets(silent){
   if (!navigator.onLine) { await restoreTemplatesLocal(); return; }
   try {
-    const res = await fetch(SCRIPT_URL + '?sheet=Trames');   // pas de filtre chantier : trames globales
+    const chantier = state.chantier;
+    const res = await fetch(SCRIPT_URL + '?sheet=Trames&chantier=' + encodeURIComponent(chantier));   // uniquement les trames de CE chantier
     const data = await res.json();
     if (data.error) { if (String(data.error).indexOf('not found') >= 0) return; throw new Error(data.error); }
+    if (chantier !== state.chantier) return;                // on a changé de chantier pendant la requête
     const rows = data.rows || [];
-    if (!rows.length) { SHEET_TEMPLATES = []; return; }
+    if (!rows.length) { SHEET_TEMPLATES = []; try { await DB.put('meta', { k: 'templates:' + chantier, v: [] }); } catch (e) {} renderTemplatesBar(); if (typeof renderMasseTplBar === 'function') renderMasseTplBar(); return; }
     // repère la colonne "nom de la trame" (Catégorie / Nom / Trame)
     const nameKey = _findHeaderKey(rows[0], ['categorie','catégorie','nom','trame','nom de la trame']);
     const out = [];
@@ -2718,7 +2891,7 @@ async function loadTemplatesFromSheets(silent){
     });
     SHEET_TEMPLATES = out;
     // Sauvegarde locale des trames → disponibles hors-ligne au prochain démarrage.
-    try { await DB.put('meta', { k: 'templates', v: SHEET_TEMPLATES }); } catch (e) {}
+    try { await DB.put('meta', { k: 'templates:' + chantier, v: SHEET_TEMPLATES }); } catch (e) {}
     // Filet de sécurité : si les trames arrivent après les points, on complète les fiches
     // concernées par une « Catégorie » (uniquement leurs champs restés vides).
     let _recat = 0;
@@ -3005,7 +3178,7 @@ async function pushSheetTemplates(){
   });
   try {
     const res = await fetch(SCRIPT_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
-      body: JSON.stringify({ action:'saveTrames', headers, rows }) });
+      body: JSON.stringify({ action:'saveTrames', chantier: state.chantier, headers, rows }) });
     const r = await res.json();
     if (r.error) throw new Error(r.error);
   } catch (e) { showToast('Échec écriture Trames : ' + e.message, 'error'); }
@@ -3226,7 +3399,16 @@ function renderSettings() {
   setTimeout(() => { try { refreshTilesInfo(); } catch(e){} }, 60);
   const box = document.getElementById('settings-body');
   if (!box) return;
-  let html = _offline_section + '<div class="set-section-title">Listes de choix</div>';
+  const _chNom = escapeHtml(state.chantier || '');
+  const _chantier_section = `
+    <div class="set-section-title">📁 Chantier : ${_chNom}</div>
+    <div class="set-card">
+      <div class="set-card-title">Réglages propres à ce chantier</div>
+      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:10px">Les listes de choix, champs personnalisés, couleurs, ordre des champs et trames ci-dessous ne concernent que <b>${_chNom}</b>. Les autres chantiers ne sont pas modifiés.</div>
+      <button type="button" class="mfp-btn" style="width:100%" onclick="definirCommeModele()">⭐ Utiliser comme modèle des nouveaux chantiers</button>
+      <button type="button" class="mfp-btn" style="width:100%;margin-top:8px;border-color:#f8717155;color:#f87171" onclick="removeCurrentChantier()">🗑 Retirer ce chantier de la liste</button>
+    </div>`;
+  let html = _offline_section + _chantier_section + '<div class="set-section-title">Listes de choix</div>';
   LIST_FIELDS.forEach(f => {
     const chips = (CONFIG.lists[f.key] || []).map((o, i) =>
       `<span class="set-chip">${escapeHtml(o)}<span class="set-chip-x" onclick="removeOption('${f.key}',${i})">×</span></span>`
@@ -3913,7 +4095,7 @@ async function applyMasseAll() {
 updateOfflineBanner();
 
 // ── GOOGLE APPS SCRIPT CONFIG ──
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbw1o-afCNOQudADiWzkFZGe7ztfK6w4hIuHnyiEkj5DvXE2wXaqtEfieiNs2QYXLf4W/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec';
 
 let syncQueue = [];
 let isSyncing = false;
@@ -4014,8 +4196,8 @@ async function loadArmoiresFromSheets(silent) {
 }
 
 /* ═══════════ RÉGLAGES PARTAGÉS ENTRE APPAREILS (onglet "Config" du Sheet) ═══════════
-   La config complète (trames, listes, couleurs, ordre, champs perso) est stockée en JSON
-   découpé sur des colonnes JSON1..JSON10 d'une ligne unique. Dernier enregistrement gagne. */
+   La config d'UN chantier (listes, couleurs, ordre, champs perso, trames de l'appli) est stockée en JSON
+   découpé sur des colonnes JSON1..JSON20 de SA ligne (colonne « Chantier »). Dernier enregistrement gagne. */
 let _cfgTabWarned = false;
 function _cfgTabMissing(e) {
   if (!_cfgTabWarned && String(e).indexOf('Sheet not found') >= 0) {
@@ -4027,49 +4209,52 @@ let _configPushing = false;
 let _configDirty = false;
 async function pushConfigToSheets() {
   _configPushing = true; _configDirty = true;
-  if (!navigator.onLine) return;   // repoussé par la synchro suivante (horodatage local plus récent)
+  const chantier = state.chantier;
+  if (!navigator.onLine || !chantier) { _configPushing = false; return; }   // repoussé par la synchro suivante (horodatage local plus récent)
   try {
-    const json = JSON.stringify(CONFIG);
-    const data = { 'ID': 'config', 'Updated': CONFIG.updatedAt || 0 };
-    const CHUNK = 45000;           // limite Google Sheets ≈ 50 000 caractères par cellule
-    if (json.length > CHUNK * 20) { showToast('Réglages trop volumineux pour le partage — retirez des photos de trames', 'error'); return; }
-    for (let i = 0; i < 20; i++) data['JSON' + (i + 1)] = json.slice(i * CHUNK, (i + 1) * CHUNK);
-    const res = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ action: 'upsert', sheet: 'Config', id: 'config', data })
-    });
-    const r = await res.json();
-    if (r.error) throw new Error(r.error);
-  } catch (e) { console.warn('push config:', e); _cfgTabMissing(e); }
+    if (_chantiersServer === null) await syncChantiers();
+    if (_chantiersServer === false) { _warnNonMigre(); return; }            // Sheet pas migré : on n'écrit rien (une ligne isolée masquerait les autres chantiers)
+    await _pushConfigRow(chantier, 'cfg:' + chantier, CONFIG);
+    if (CHANTIERS_PENDING.includes(chantier)) { CHANTIERS_PENDING = CHANTIERS_PENDING.filter(n => n !== chantier); await saveChantiersCache(); }
+  } catch (e) {
+    console.warn('push config:', e); _cfgTabMissing(e);
+    if (/trop volumineux/.test(String(e.message))) showToast(e.message, 'error');
+  }
   finally { _configPushing = false; }
 }
 async function syncConfigWithSheets(silent) {
   if (!navigator.onLine) return;
   if (_configPushing) return;   // une écriture locale est en cours → on ne lit pas maintenant
+  const chantier = state.chantier;
+  if (!chantier) return;
   try {
-    const res = await fetch(SCRIPT_URL + '?sheet=Config');
+    if (_chantiersServer === null) await syncChantiers();
+    const res = await fetch(SCRIPT_URL + '?sheet=Config&chantier=' + encodeURIComponent(chantier));
     const data = await res.json();
     if (data.error) throw new Error(data.error);
-    const row = (data.rows || []).find(r => String(r['ID']) === 'config');
-    if (!row) { if ((CONFIG.updatedAt || 0) > 0) pushConfigToSheets(); return; }
+    if (chantier !== state.chantier) return;                // on a changé de chantier pendant la requête
+    const row = (data.rows || []).find(r => String(r['ID']) === 'cfg:' + chantier);
+    let json = '';
+    if (row) for (let i = 1; i <= 20; i++) json += String(row['JSON' + i] || '');
+    if (!row || !json) { if ((CONFIG.updatedAt || 0) > 0) pushConfigToSheets(); return; }   // pas encore de config en ligne pour ce chantier
     const remoteTs = Number(row['Updated']) || 0;
     const localTs = CONFIG.updatedAt || 0;
     if (remoteTs > localTs) {
-      let json = '';
-      for (let i = 1; i <= 20; i++) json += String(row['JSON' + i] || '');
       const parsed = JSON.parse(json);
+      // Config locale PROVISOIRE (horodatage 1 = jamais modifiée sur cet appareil, simplement amorcée avec le modèle
+      // ou les valeurs types) : on prend celle du Sheet telle quelle, sans y mêler des valeurs qu'elle n'a jamais eues.
+      const localReelle = localTs > 1;
       // FUSION ADDITIVE des listes et options : on ne perd jamais une option ajoutée localement.
       const localLists = JSON.parse(JSON.stringify(CONFIG.lists || {}));
       const localCF = JSON.parse(JSON.stringify(CONFIG.customFields || []));
-      if (parsed.lists) {
+      if (localReelle && parsed.lists) {
         Object.keys(localLists).forEach(k => {
           const merged = (parsed.lists[k] || []).slice();
           localLists[k].forEach(o => { if (!merged.includes(o)) merged.push(o); });
           parsed.lists[k] = merged;
         });
       }
-      if (Array.isArray(parsed.customFields)) {
+      if (localReelle && Array.isArray(parsed.customFields)) {
         localCF.forEach(lcf => {
           const rcf = parsed.customFields.find(c => c.column === lcf.column);
           if (rcf && Array.isArray(lcf.options)) {
@@ -4080,9 +4265,9 @@ async function syncConfigWithSheets(silent) {
           }
         });
       }
-      await DB.put('meta', { k: 'config', v: parsed });
+      await DB.put('meta', { k: cfgKey(), v: parsed });
       await loadConfig();
-      if (_configDirty) pushConfigToSheets();      // on repartage la version fusionnée
+      if (_configDirty && localReelle) pushConfigToSheets();      // on repartage la version fusionnée
       if (currentScreen === 'settings') renderSettings();
       if (!silent) showToast('Réglages synchronisés ✓', 'success');
     } else if (localTs > remoteTs) {
@@ -4259,7 +4444,8 @@ async function loadFromSheets(silent) {
       if (!silent) showToast('Mode hors-ligne', '');
     }
     await loadArmoiresFromSheets(silent);   // redescend aussi les armoires du Sheet
-    await syncConfigWithSheets(silent);     // réglages partagés (trames, listes, couleurs…)
+    await syncChantiers();                  // liste des chantiers (ajouts/retraits faits ailleurs)
+    await syncConfigWithSheets(silent);     // réglages de CE chantier (listes, couleurs, champs perso…)
     await loadTemplatesFromSheets(silent);  // trames du tableau "Trames" du Sheet
     flushSyncQueue();                    // pousse les points locaux en attente
   } finally {

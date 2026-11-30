@@ -75,7 +75,7 @@
       if (!res.token) return { ok: false, msg: 'Réponse inattendue du serveur' };
       AUTH.token = res.token; AUTH.cle = cle; AUTH.nom = res.nom || nomSaisi; AUTH.offline = false;
       await rememberLocally(cle, AUTH.nom, code);
-      return { ok: true, nom: AUTH.nom, mode: 'online' };
+      return { ok: true, nom: AUTH.nom, mode: 'online', chantiers: res.chantiers };
     }
     return offlineLogin(cle, code, nomSaisi);
   }
