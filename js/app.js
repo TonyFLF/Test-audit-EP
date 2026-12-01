@@ -4250,7 +4250,7 @@ async function applyMasseAll() {
 updateOfflineBanner();
 
 // ── GOOGLE APPS SCRIPT CONFIG ──
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzDOeBdFvEZYnMQfupvtstrsapytSsfgyn0x55V67A1mZRj41btA-u4tpn4E9Fapb3X/exec';
 
 let syncQueue = [];
 let isSyncing = false;
