@@ -116,7 +116,7 @@
     </div>
     <button class="btn-primary" onclick="doLogin()">Commencer l'audit</button>
   </div>
-  <div id="login-ver" style="margin-top:14px;font:11px/1.4 var(--font-mono,monospace);color:var(--text3,#64748b);text-align:center">v95</div>
+  <div id="login-ver" style="margin-top:14px;font:11px/1.4 var(--font-mono,monospace);color:var(--text3,#64748b);text-align:center">v96</div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -439,7 +439,7 @@
 <div class="screen" id="screen-settings">
   <div class="settings-head">
     <div class="settings-title">Réglages</div>
-    <div class="settings-sub">Personnalise tes listes et tes champs. Les modifications s'appliquent tout de suite. · <b>v95</b></div>
+    <div class="settings-sub">Personnalise tes listes et tes champs. Les modifications s'appliquent tout de suite. · <b>v96</b></div>
   </div>
   <div class="settings-body" id="settings-body"></div>
 </div>
@@ -826,6 +826,18 @@
   </div>
 </div>
 
+<!-- DESTINATIONS : chantiers et/ou modèle et/ou TOUS (affecter une trame, étendre des ajouts) -->
+<div class="reauth" id="targets">
+  <div class="reauth-card" style="max-width:420px">
+    <div class="modal-title" id="targets-title">Affecter à…</div>
+    <div class="reauth-msg" id="targets-msg"></div>
+    <label class="tgt-row tgt-all"><input type="checkbox" id="tgt-all"><span><b>TOUS</b> — le modèle et tous les chantiers</span></label>
+    <div class="tgt-list" id="tgt-list"></div>
+    <button class="btn-primary" onclick="targetsOk()">Valider</button>
+    <button class="btn-cancel" onclick="targetsCancel()">Annuler</button>
+  </div>
+</div>
+
 <script>
 /* Diagnostic : chaque fichier de l'appli signale qu'il s'est chargé jusqu'au bout (visible sous le bouton de connexion) ;
    toute erreur de l'appli s'affiche dans une bande rouge en bas de l'écran (toucher la bande pour la fermer). */
@@ -833,7 +845,7 @@ window.__loaded = [];
 function __mark(n) {
   window.__loaded.push(n);
   var e = document.getElementById('login-ver');
-  if (e) e.textContent = 'v95 · ' + window.__loaded.join(' · ') + ' ✓';
+  if (e) e.textContent = 'v96 · ' + window.__loaded.join(' · ') + ' ✓';
 }
 function __showErr(msg, where) {
   var b = document.getElementById('err-banner');

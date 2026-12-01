@@ -49,7 +49,10 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 
 **Au quotidien**
 - *Nouveau chantier* : depuis l'appli (écran de connexion, « ＋ Nouveau chantier… ») ou depuis le Sheet (*Audit EP → Chantiers → Nouveau chantier*). Il démarre avec la configuration du ★ MODÈLE ; ensuite il est modifié sans toucher aux autres.
-- *Modèle* : Réglages → « ⭐ Utiliser comme modèle des nouveaux chantiers » (copie les listes, champs personnalisés, couleurs et ordre du chantier courant ; pas les trames).
+- *Modèle* : Réglages → « ⭐ Utiliser comme modèle des nouveaux chantiers » (copie les listes de choix, champs personnalisés, couleurs et ordre du chantier courant). Les trames du modèle sont les trames dont la colonne *Chantier* vaut ★ MODÈLE : chaque nouveau chantier en reçoit une copie.
+- *Portée des ajouts* (Réglages → section « Chantier ») : par défaut, une valeur ou une caractéristique ajoutée (points **et armoires**) ne concerne que le chantier courant. On peut l'étendre au modèle, à tous les chantiers ou à une sélection : ils reçoivent l'ajout, sans rien perdre. La portée repart de « ce chantier » à chaque connexion.
+- *Affecter une trame* : bouton ↗ sur chaque trame (Réglages → Trames) → cocher un ou plusieurs chantiers, le modèle, ou TOUS. Une trame du même nom est remplacée dans la destination. Depuis le Sheet : sélectionner des lignes de l'onglet Trames puis *Audit EP → Chantiers → Copier les trames sélectionnées vers…*.
+- *Valeurs déjà saisies* : une valeur enregistrée sur un point ou une armoire n'est jamais modifiée ni effacée, même si elle a été retirée de la liste de choix depuis (elle reste visible dans la fiche).
 - *Renommer* : *Audit EP → Chantiers → Renommer un chantier* (points, armoires, trames, config et dossier Drive). Synchroniser d'abord tous les appareils.
 - *Retirer un chantier de la liste* : Réglages → « 🗑 Retirer ce chantier de la liste » (supprime seulement sa ligne Config ; points, armoires et trames restent dans le Sheet).
 

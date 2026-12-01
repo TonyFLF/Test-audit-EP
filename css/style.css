@@ -755,3 +755,9 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 #screen-login{justify-content:flex-start;overflow-y:auto}
 #screen-login .login-logo{margin-top:auto}
 #screen-login .login-card{margin-bottom:auto}
+
+/* ── DESTINATIONS (affecter une trame / étendre des ajouts) ── */
+.tgt-row{display:flex;align-items:center;gap:12px;padding:10px 6px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px;color:var(--text)}
+.tgt-row input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
+.tgt-all{background:var(--bg3);border-radius:var(--radius-sm);border-bottom:none;margin-bottom:4px}
+.tgt-list{max-height:40vh;overflow-y:auto;margin:6px 0 14px}
