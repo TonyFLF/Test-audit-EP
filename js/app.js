@@ -522,76 +522,91 @@ async function addChantierFromLogin(sel) {
   populateChantierSelect(name);
   showToast('Chantier « ' + name + ' » créé — il démarre avec la configuration du modèle', 'success');
 }
-/* ═══════════ DESTINATIONS : chantiers et/ou modèle et/ou TOUS ═══════════
-   Fenêtre de choix réutilisée pour affecter une trame et pour étendre des ajouts de configuration. */
-let _tgtResolve = null;
-function askTargets(opts) {
-  opts = opts || {};
-  return new Promise(resolve => {
-    if (_tgtResolve) _tgtResolve(null);
-    _tgtResolve = resolve;
-    document.getElementById('targets-title').textContent = opts.title || 'Affecter à…';
-    document.getElementById('targets-msg').textContent = opts.msg || '';
-    const preset = new Set(opts.preset || []);
-    const noms = [MODELE_CHANTIER].concat(CHANTIERS.filter(c => c !== state.chantier));
-    document.getElementById('tgt-list').innerHTML = noms.map(n =>
-      `<label class="tgt-row"><input type="checkbox" class="tgt-cb" data-n="${escapeHtml(n)}"${preset.has(n) ? ' checked' : ''}><span>${n === MODELE_CHANTIER ? '⭐ Modèle (nouveaux chantiers)' : escapeHtml(n)}</span></label>`).join('');
-    const all = document.getElementById('tgt-all');
-    all.checked = false;
-    all.onchange = () => document.querySelectorAll('#tgt-list .tgt-cb').forEach(c => { c.checked = all.checked; });
-    document.getElementById('targets').classList.add('open');
-  });
+/* ═══════════ ⭐ MODÈLE : étoile sur chaque valeur ═══════════
+   Sur chaque valeur d'une liste de choix (points, armoires, champs personnalisés), l'étoile permet de la mettre dans le
+   MODÈLE : on voit les valeurs actuelles du modèle pour cette caractéristique, puis on choisit soit d'AJOUTER la valeur
+   (nouveauté), soit de REMPLACER une valeur du modèle. Le modèle ne sert qu'aux futurs chantiers. */
+let MODELE = null;                          // copie du modèle (⭐ pleine = valeur déjà dans le modèle)
+let _mp = null;                             // panneau « modèle » ouvert
+function _modeleFind(arr, champ) {
+  const col = String(champ.column || champ.key || '').toLowerCase();
+  return (arr || []).find(c => String(c.column || c.key || '').toLowerCase() === col);
 }
-function _closeTargets(val) {
-  document.getElementById('targets').classList.remove('open');
-  const r = _tgtResolve; _tgtResolve = null;
-  if (r) r(val);
+// Valeurs effectives du modèle pour une caractéristique = celles du modèle, à défaut les valeurs d'origine de l'appli
+function modeleValuesFor(kind, key, champ) {
+  if (kind === 'lists') {
+    if (MODELE && MODELE.lists && Array.isArray(MODELE.lists[key])) return MODELE.lists[key].slice();
+    return (CONFIG_DEFAULT.lists[key] || []).slice();
+  }
+  const f = MODELE && _modeleFind(MODELE[kind], champ);
+  if (f) return (f.options || []).slice();
+  const d = kind === 'customFields' ? _modeleFind(CONFIG_DEFAULT.customFields, champ) : null;
+  return d ? (d.options || []).slice() : [];
 }
-function targetsOk() { _closeTargets([...document.querySelectorAll('#tgt-list .tgt-cb:checked')].map(c => c.getAttribute('data-n'))); }
-function targetsCancel() { _closeTargets(null); }
-
-/* ═══════════ PORTÉE DES AJOUTS (Réglages) ═══════════
-   Par défaut un ajout (valeur de liste, caractéristique de point ou d'armoire) ne concerne que le chantier courant.
-   On peut l'étendre au modèle (futurs chantiers) et/ou à d'autres chantiers : ils reçoivent l'ajout, sans rien perdre. */
-let SCOPE = { mode: 'ce', cibles: [] };      // 'ce' · 'modele' · 'tous' · 'choix'
-function scopeTargets() {
-  const autres = CHANTIERS.filter(c => c !== state.chantier);
-  if (SCOPE.mode === 'modele') return [MODELE_CHANTIER];
-  if (SCOPE.mode === 'tous') return [MODELE_CHANTIER].concat(autres);
-  if (SCOPE.mode === 'choix') return SCOPE.cibles.filter(c => c === MODELE_CHANTIER || autres.includes(c));
-  return [];
+function starHtml(kind, key, champ, value, handler) {
+  const on = modeleValuesFor(kind, key, champ).includes(value);
+  return `<span class="set-chip-star${on ? ' on' : ''}" onclick="${handler}" title="${on ? 'Déjà dans le modèle' : 'Mettre dans le modèle…'}">${on ? '★' : '☆'}</span>`;
 }
-function scopeText() {
-  const t = scopeTargets();
-  if (!t.length) return '';
-  const noms = t.map(n => n === MODELE_CHANTIER ? '⭐ Modèle' : n);
-  return noms.length > 3 ? noms.slice(0, 3).join(', ') + ' + ' + (noms.length - 3) + ' autre(s)' : noms.join(', ');
+function _listLabel(key) {
+  const f = LIST_FIELDS.concat(ARM_LIST_FIELDS).find(x => x.key === key);
+  return f ? f.label : key;
 }
-function scopeBadge() {
-  const t = scopeText();
-  return t ? `<div class="set-empty" style="color:#38bdf8;margin-top:6px">↗ Aussi appliqué à : ${escapeHtml(t)}</div>` : '';
+function starList(key, idx) {
+  const value = (CONFIG.lists[key] || [])[idx];
+  if (value !== undefined) return openModelPick({ kind: 'lists', key: key, label: _listLabel(key), value: value });
 }
-async function setScopeMode(mode) {
-  if (mode === 'choix') {
-    const sel = await askTargets({ title: 'Appliquer les ajouts à…', msg: 'Le chantier courant est toujours concerné. Cochez les autres destinations.', preset: SCOPE.cibles });
-    if (sel === null) { renderSettings(); return; }
-    SCOPE = { mode: 'choix', cibles: sel };
-  } else SCOPE = { mode: mode, cibles: [] };
-  renderSettings();
+function starCustom(i, j) {
+  const cf = CONFIG.customFields[i]; if (!cf) return;
+  return openModelPick({ kind: 'customFields', label: cf.label, value: (cf.options || [])[j], champ: { key: cf.key, label: cf.label, column: cf.column, type: cf.type } });
 }
-async function propagateAdds(adds) {
-  const cibles = scopeTargets();
-  if (!cibles.length) return;
-  if (!navigator.onLine) { showToast('Hors-ligne : ajouté à ce chantier seulement', 'error'); return; }
+function starArmCustom(i, j) {
+  const cf = CONFIG.armCustomFields[i]; if (!cf) return;
+  return openModelPick({ kind: 'armCustomFields', label: 'Armoire — ' + cf.label, value: (cf.options || [])[j], champ: { key: cf.key, label: cf.label, column: cf.column, type: cf.type } });
+}
+async function openModelPick(ctx) {
+  if (ctx.value === undefined) return;
+  if (!navigator.onLine) { showToast('Connexion requise pour modifier le modèle', 'error'); return; }
   if (_chantiersServer === false) { _warnNonMigre(); return; }
+  await Promise.race([syncModele(), new Promise(r => setTimeout(r, 2500))]);        // le modèle affiché est le modèle à jour
+  const vals = modeleValuesFor(ctx.kind, ctx.key, ctx.champ);
+  const exists = vals.includes(ctx.value);
+  _mp = Object.assign({}, ctx, { vals: vals, exists: exists });
+  document.getElementById('mp-title').textContent = '⭐ Modèle — ' + ctx.label;
+  document.getElementById('mp-msg').textContent = exists
+    ? '« ' + ctx.value + ' » est déjà dans le modèle.'
+    : 'Mettre « ' + ctx.value + ' » dans le modèle. Le modèle ne sert qu’aux futurs chantiers : les chantiers existants ne changent pas.';
+  const chips = vals.length ? vals.map(v => `<span class="set-chip"${v === ctx.value ? ' style="border-color:#facc15"' : ''}>${escapeHtml(v)}</span>`).join('') : '<span class="set-empty">Aucune valeur dans le modèle pour l’instant</span>';
+  let html = '<div class="set-card-title" style="margin:0 0 6px">Valeurs actuelles du modèle</div><div class="set-chips" style="margin-bottom:12px">' + chips + '</div>';
+  if (!exists) {
+    html += '<label class="tgt-row"><input type="radio" name="mp-mode" value="ajouter" checked><span>➕ Ajouter « ' + escapeHtml(ctx.value) + ' » comme nouvelle valeur</span></label>';
+    vals.forEach(v => { html += '<label class="tgt-row"><input type="radio" name="mp-mode" value="remplacer" data-old="' + escapeHtml(v) + '"><span>↻ Remplacer « ' + escapeHtml(v) + ' » par « ' + escapeHtml(ctx.value) + ' »</span></label>'; });
+  }
+  document.getElementById('mp-list').innerHTML = html;
+  document.getElementById('mp-err').textContent = '';
+  const ok = document.getElementById('mp-ok'); ok.textContent = exists ? 'Fermer' : 'Valider'; ok.disabled = false;
+  document.getElementById('modelpick').classList.add('open');
+}
+function modelPickCancel() { document.getElementById('modelpick').classList.remove('open'); _mp = null; }
+async function modelPickOk() {
+  const c = _mp; if (!c) return;
+  if (c.exists) { modelPickCancel(); return; }
+  const sel = document.querySelector('#mp-list input[name="mp-mode"]:checked');
+  const mode = sel ? sel.value : 'ajouter';
+  const remplace = sel && mode === 'remplacer' ? sel.getAttribute('data-old') : undefined;
+  const ok = document.getElementById('mp-ok'); ok.disabled = true;
   try {
     const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ action: 'propagerConfig', cibles: cibles, ajouts: adds }) });
+      body: JSON.stringify({ action: 'modeleValeur', kind: c.kind, key: c.key, champ: c.champ, valeur: c.value, mode: mode, remplace: remplace, base: c.vals }) });
     const r = await res.json();
     if (r.error) throw new Error(r.error);
-    showToast('Ajouté aussi à ' + r.cibles + ' destination' + (r.cibles > 1 ? 's' : '') + ' ✓', 'success');
-    if (cibles.includes(MODELE_CHANTIER)) syncModele();
-  } catch (e) { showToast('Propagation impossible : ' + e.message, 'error'); }
+    await syncModele();                                                   // met à jour la copie locale (étoiles)
+    modelPickCancel();
+    showToast(mode === 'remplacer' ? '« ' + remplace + ' » remplacé par « ' + c.value + ' » dans le modèle ✓' : '« ' + c.value + ' » ajouté au modèle ✓', 'success');
+    if (currentScreen === 'settings') renderSettings();
+  } catch (e) {
+    document.getElementById('mp-err').textContent = 'Échec : ' + e.message;
+    ok.disabled = false;
+  }
 }
 
 // Retire le chantier COURANT de la liste (depuis les Réglages : il faut être connecté)
@@ -657,7 +672,6 @@ async function doLogin() {
   if (auth.mode === 'offline') showToast('Connexion hors-ligne — synchronisation au retour du réseau', '');
   state.technicien = auth.nom || (prenom + ' ' + nom);   // nom tel qu'enregistré dans l'onglet Accès
   if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; try { await DB.putAllPoints(state.points); } catch (e) {} }   // rien ne se perd en changeant de chantier
-  SCOPE = { mode: 'ce', cibles: [] };      // la portée des ajouts repart toujours de « ce chantier »
   state.chantier = chantier;
   // ── Cloisonnement : on repart de zéro, puis on ne charge QUE les données de ce chantier ──
   SHEET_TEMPLATES = [];             // les trames sont propres à chaque chantier
@@ -665,6 +679,7 @@ async function doLogin() {
   await loadLocal();
   await loadLocalArmoires();
   if (navigator.onLine) await Promise.race([syncModele(), new Promise(r => setTimeout(r, 2500))]);   // modèle des nouveaux chantiers
+  MODELE = await getModeleLocal();
   await loadConfig();               // config de CE chantier (listes, champs perso, couleurs, ordre)
   await restoreTemplatesLocal();     // trames de CE chantier dispo hors-ligne dès l'ouverture
   if (typeof renderTemplatesBar === 'function') renderTemplatesBar();
@@ -2418,7 +2433,9 @@ async function syncModele() {
     let json = '';
     for (let i = 1; i <= 20; i++) json += String(row['JSON' + i] || '');
     if (!json) return;
-    await DB.put('meta', { k: 'modele', v: JSON.parse(json) });
+    const modele = JSON.parse(json);
+    await DB.put('meta', { k: 'modele', v: modele });
+    MODELE = modele;
   } catch (e) { console.warn('modèle:', e); }
 }
 // Envoie une ligne de l'onglet Config (config d'un chantier, ou modèle)
@@ -2450,6 +2467,7 @@ async function definirCommeModele() {
   m.updatedAt = Date.now();
   try {
     await DB.put('meta', { k: 'modele', v: m });
+    MODELE = m;
     await _pushConfigRow(MODELE_CHANTIER, 'cfg:__modele', m);
     showToast('Modèle enregistré ✓ — appliqué aux nouveaux chantiers', 'success');
   } catch (e) { showToast('Échec enregistrement du modèle : ' + e.message, 'error'); }
@@ -3271,39 +3289,6 @@ function _sheetTplRow(t) {
     v[F.att]||'', v[F.lumNbr]||'', v[F.lumType]||'', v[F.lumEtat]||'', v[F.tech]||'', v[F.puis]||'',
     c['Gamme luminaire']||'', c['Marque luminaire']||'', t.photoUrl||'' ];
 }
-// ↗ Affecter une trame du Sheet à d'autres chantiers et/ou au modèle (ou TOUS)
-async function affecterSheetTemplate(si) {
-  const t = SHEET_TEMPLATES[si];
-  if (!t) return;
-  if (!navigator.onLine) { showToast('Connexion requise pour affecter une trame', 'error'); return; }
-  if (_chantiersServer === false) { _warnNonMigre(); return; }
-  const cibles = await askTargets({ title: 'Affecter « ' + t.name + ' » à…', msg: 'La trame est copiée dans chaque destination cochée. Une trame du même nom y est remplacée ; les autres ne changent pas.' });
-  if (!cibles || !cibles.length) return;
-  try {
-    const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ action: 'affecterTrames', cibles: cibles, headers: _sheetTplHeaders(), rows: [_sheetTplRow(t)] }) });
-    const r = await res.json();
-    if (r.error) throw new Error(r.error);
-    showToast('Trame « ' + t.name + ' » : ' + r.ajoutees + ' ajoutée(s), ' + r.remplacees + ' remplacée(s) ✓', 'success');
-  } catch (e) { showToast('Affectation impossible : ' + e.message, 'error'); }
-}
-// ↗ Idem pour une trame créée dans l'appli (stockée dans la configuration du chantier)
-async function affecterAppTemplate(i) {
-  const t = (CONFIG.templates || [])[i];
-  if (!t) return;
-  if (!navigator.onLine) { showToast('Connexion requise pour affecter une trame', 'error'); return; }
-  if (_chantiersServer === false) { _warnNonMigre(); return; }
-  const cibles = await askTargets({ title: 'Affecter « ' + t.name + ' » à…', msg: 'La trame est ajoutée à la configuration de chaque destination cochée (remplacée si elle existe déjà sous ce nom).' });
-  if (!cibles || !cibles.length) return;
-  try {
-    const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ action: 'propagerConfig', cibles: cibles, ajouts: { templates: [t] } }) });
-    const r = await res.json();
-    if (r.error) throw new Error(r.error);
-    showToast('Trame « ' + t.name + ' » affectée à ' + r.cibles + ' destination' + (r.cibles > 1 ? 's' : '') + ' ✓', 'success');
-    if (cibles.includes(MODELE_CHANTIER)) syncModele();
-  } catch (e) { showToast('Affectation impossible : ' + e.message, 'error'); }
-}
 // Réécrit tout l'onglet Trames depuis SHEET_TEMPLATES
 async function pushSheetTemplates(){
   if (!navigator.onLine) { showToast('Hors ligne — modification enregistrée au retour du réseau', 'error'); return; }
@@ -3539,22 +3524,13 @@ function renderSettings() {
     <div class="set-card">
       <div class="set-card-title">Réglages propres à ce chantier</div>
       <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:10px">Les listes de choix, champs personnalisés, couleurs, ordre des champs et trames ci-dessous ne concernent que <b>${_chNom}</b>. Les autres chantiers ne sont pas modifiés.</div>
-      <div class="set-card-title" style="margin-top:4px">Portée des ajouts</div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:8px">Ce que vous ajoutez dans les Réglages (valeurs des listes, caractéristiques des points et des armoires) peut aussi être appliqué au modèle et à d'autres chantiers. Les ajouts seulement : rien n'y est retiré ni modifié.</div>
-      <select class="set-input" style="margin-bottom:6px" onchange="setScopeMode(this.value)">
-        <option value="ce"${SCOPE.mode === 'ce' ? ' selected' : ''}>Ce chantier uniquement</option>
-        <option value="modele"${SCOPE.mode === 'modele' ? ' selected' : ''}>Ce chantier + ⭐ le modèle</option>
-        <option value="tous"${SCOPE.mode === 'tous' ? ' selected' : ''}>Ce chantier + modèle + TOUS les chantiers</option>
-        <option value="choix"${SCOPE.mode === 'choix' ? ' selected' : ''}>Ce chantier + choisir…</option>
-      </select>
-      ${scopeBadge() || '<div class="set-empty">Les ajouts ne concernent que ce chantier.</div>'}
-      <button type="button" class="mfp-btn" style="width:100%;margin-top:12px" onclick="definirCommeModele()">⭐ Utiliser comme modèle des nouveaux chantiers</button>
+      <button type="button" class="mfp-btn" style="width:100%" onclick="definirCommeModele()">⭐ Utiliser comme modèle des nouveaux chantiers</button>
       <button type="button" class="mfp-btn" style="width:100%;margin-top:8px;border-color:#f8717155;color:#f87171" onclick="removeCurrentChantier()">🗑 Retirer ce chantier de la liste</button>
     </div>`;
   let html = _offline_section + _chantier_section + '<div class="set-section-title">Listes de choix</div>';
   LIST_FIELDS.forEach(f => {
     const chips = (CONFIG.lists[f.key] || []).map((o, i) =>
-      `<span class="set-chip">${escapeHtml(o)}<span class="set-chip-x" onclick="removeOption('${f.key}',${i})">×</span></span>`
+      `<span class="set-chip">${escapeHtml(o)}${starHtml('lists', f.key, null, o, `starList('${f.key}',${i})`)}<span class="set-chip-x" onclick="removeOption('${f.key}',${i})">×</span></span>`
     ).join('');
     html += `<div class="set-card">
       <div class="set-card-title">${escapeHtml(f.label)}</div>
@@ -3562,7 +3538,7 @@ function renderSettings() {
       <div class="set-add">
         <input class="set-input" id="addopt-${f.key}" placeholder="Nouvelle option…">
         <button class="set-btn" onclick="addOption('${f.key}')">Ajouter</button>
-      </div>${scopeBadge()}
+      </div>
     </div>`;
   });
 
@@ -3577,8 +3553,8 @@ function renderSettings() {
       optChips = '<div class="set-empty">Les choix sont les noms de vos trames — mis à jour automatiquement.</div>';
     } else if (cf.type === 'select' || cf.type === 'multi') {
       optChips = '<div class="set-chips">' + (cf.options || []).map((o, oi) =>
-        `<span class="set-chip">${escapeHtml(o)}<span class="set-chip-x" onclick="removeCustomOption(${i},${oi})">×</span></span>`
-      ).join('') + '</div><div class="set-add"><input class="set-input" id="addcfopt-' + i + '" placeholder="Nouvelle option…"><button class="set-btn" onclick="addCustomOption(' + i + ')">Ajouter</button></div>' + scopeBadge();
+        `<span class="set-chip">${escapeHtml(o)}${starHtml('customFields', null, { key: cf.key, column: cf.column }, o, `starCustom(${i},${oi})`)}<span class="set-chip-x" onclick="removeCustomOption(${i},${oi})">×</span></span>`
+      ).join('') + '</div><div class="set-add"><input class="set-input" id="addcfopt-' + i + '" placeholder="Nouvelle option…"><button class="set-btn" onclick="addCustomOption(' + i + ')">Ajouter</button></div>';
     }
     html += `<div class="set-card">
       <div class="set-card-title">${escapeHtml(cf.label)} <span class="set-tag">→ colonne « ${escapeHtml(cf.column)} » · ${typeLabel}</span></div>
@@ -3607,7 +3583,6 @@ function renderSettings() {
       <input class="set-input" id="cf-new-options" placeholder="Options séparées par des virgules">
     </div>
     <button class="set-btn" onclick="addCustomField()">Créer le champ</button>
-    ${scopeBadge()}
   </div>`;
 
   html += '<div class="set-section-title">Trames de fiche (point lumineux)</div>';
@@ -3625,7 +3600,6 @@ function renderSettings() {
           <input type="file" accept="image/*" style="display:none" onchange="sheetTplPhoto(${si}, this)">
         </label>
         <button class="set-mini" onclick="editSheetTemplate(${si})" title="Modifier">✏️</button>
-        <button class="set-mini" onclick="affecterSheetTemplate(${si})" title="Affecter à d'autres chantiers / au modèle">↗</button>
       </div>`;
       if (window._editSheetTpl === si) html += renderSheetTemplateEditor(t, si);
     });
@@ -3649,7 +3623,6 @@ function renderSettings() {
           <input type="file" accept="image/*" style="display:none" onchange="tplPhotoChanged(${i}, this)">
         </label>
         <button class="set-mini" onclick="editTemplate(${i})">✏️</button>
-        <button class="set-mini" onclick="affecterAppTemplate(${i})" title="Affecter à d'autres chantiers / au modèle">↗</button>
         <button class="set-mini" style="color:#f87171;border-color:#f87171" onclick="deleteTemplate(${i})">🗑</button>
       </div>`;
       if (window._editTpl === i) html += renderTemplateEditor(t, i);
@@ -3761,7 +3734,7 @@ function renderSettings() {
   html += '<div class="set-section-title">Armoires — listes de choix</div>';
   ARM_LIST_FIELDS.forEach(f => {
     const chips = (CONFIG.lists[f.key] || []).map((o, i) =>
-      `<span class="set-chip">${escapeHtml(o)}<span class="set-chip-x" onclick="removeOption('${f.key}',${i})">×</span></span>`
+      `<span class="set-chip">${escapeHtml(o)}${starHtml('lists', f.key, null, o, `starList('${f.key}',${i})`)}<span class="set-chip-x" onclick="removeOption('${f.key}',${i})">×</span></span>`
     ).join('');
     html += `<div class="set-card">
       <div class="set-card-title">${escapeHtml(f.label)}</div>
@@ -3769,16 +3742,20 @@ function renderSettings() {
       <div class="set-add">
         <input class="set-input" id="addopt-${f.key}" placeholder="Nouvelle option…">
         <button class="set-btn" onclick="addOption('${f.key}')">Ajouter</button>
-      </div>${scopeBadge()}
+      </div>
     </div>`;
   });
   html += '<div class="set-section-title">Armoires — champs personnalisés</div>';
   if (!CONFIG.armCustomFields.length) html += '<div class="set-empty" style="padding:0 4px 8px">Aucun champ personnalisé d’armoire.</div>';
   CONFIG.armCustomFields.forEach((cf, i) => {
     const meta = cf.type === 'select' ? ('liste : ' + (cf.options || []).join(', ')) : (cf.type === 'multi' ? ('choix multiples : ' + (cf.options || []).join(', ')) : 'texte libre');
+    const armChips = (cf.type === 'select' || cf.type === 'multi')
+      ? '<div class="set-chips" style="margin-top:6px">' + (cf.options || []).map((o, oi) =>
+          `<span class="set-chip">${escapeHtml(o)}${starHtml('armCustomFields', null, { key: cf.key, column: cf.column }, o, `starArmCustom(${i},${oi})`)}</span>`).join('') + '</div>'
+      : '';
     html += `<div class="set-card">
       <div class="set-card-title">${escapeHtml(cf.label)} <span class="set-tag">→ colonne « ${escapeHtml(cf.column)} » (Armoires)</span></div>
-      <div class="set-empty">${escapeHtml(meta)}</div>
+      <div class="set-empty">${escapeHtml(meta)}</div>${armChips}
       <div class="set-add"><button class="set-btn set-btn-del" onclick="removeArmCustomField(${i})">Supprimer ce champ</button></div>
     </div>`;
   });
@@ -3794,7 +3771,6 @@ function renderSettings() {
       <input class="set-input" id="acf-new-options" placeholder="Options séparées par des virgules">
     </div>
     <button class="set-btn" onclick="addArmCustomField()">Créer le champ</button>
-    ${scopeBadge()}
   </div>`;
 
   // Sections repliables : seul le titre est visible, on développe au tap
@@ -3864,10 +3840,8 @@ function addOption(key) {
   const v = (inp.value || '').trim();
   if (!v) return;
   if (!CONFIG.lists[key]) CONFIG.lists[key] = [];
-  const nouveau = !CONFIG.lists[key].includes(v);
-  if (nouveau) CONFIG.lists[key].push(v);
+  if (!CONFIG.lists[key].includes(v)) CONFIG.lists[key].push(v);
   saveConfig(); renderSettings();
-  if (nouveau) propagateAdds({ lists: { [key]: [v] } });
 }
 function removeOption(key, idx) {
   CONFIG.lists[key].splice(idx, 1);
@@ -3907,10 +3881,8 @@ function addCustomOption(i){
   const v = (inp && inp.value || '').trim();
   if (!v) return;
   cf.options = cf.options || [];
-  const nouveau = !cf.options.includes(v);
-  if (nouveau) cf.options.push(v);
+  if (!cf.options.includes(v)) cf.options.push(v);
   saveConfig(); renderSettings();
-  if (nouveau) propagateAdds({ customFields: [{ key: cf.key, label: cf.label, column: cf.column, type: cf.type, options: [v] }] });
 }
 function removeCustomOption(i, oi){
   const cf = CONFIG.customFields[i]; if (!cf || !cf.options) return;
@@ -3926,11 +3898,9 @@ function addCustomField() {
     : [];
   const key = slugify(label);
   if (CONFIG.customFields.some(c => c.key === key || c.column === label)) { showToast('Ce champ existe déjà', 'error'); return; }
-  const nouveauCF = { key, label, column: label, type, options };
-  CONFIG.customFields.push(nouveauCF);
+  CONFIG.customFields.push({ key, label, column: label, type, options });
   saveConfig(); renderSettings();
   showToast('Champ « ' + label + ' » créé', 'success');
-  propagateAdds({ customFields: [JSON.parse(JSON.stringify(nouveauCF))] });
 }
 function removeCustomField(idx) {
   const cf = CONFIG.customFields[idx];
@@ -3947,11 +3917,9 @@ function addArmCustomField() {
     : [];
   const key = slugify(label);
   if (CONFIG.armCustomFields.some(c => c.key === key || c.column === label)) { showToast('Ce champ existe déjà', 'error'); return; }
-  const nouveauACF = { key, label, column: label, type, options };
-  CONFIG.armCustomFields.push(nouveauACF);
+  CONFIG.armCustomFields.push({ key, label, column: label, type, options });
   saveConfig(); renderSettings();
   showToast('Champ armoire « ' + label + ' » créé', 'success');
-  propagateAdds({ armCustomFields: [JSON.parse(JSON.stringify(nouveauACF))] });
 }
 function removeArmCustomField(idx) {
   const cf = CONFIG.armCustomFields[idx];
@@ -4250,7 +4218,7 @@ async function applyMasseAll() {
 updateOfflineBanner();
 
 // ── GOOGLE APPS SCRIPT CONFIG ──
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzDOeBdFvEZYnMQfupvtstrsapytSsfgyn0x55V67A1mZRj41btA-u4tpn4E9Fapb3X/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec';
 
 let syncQueue = [];
 let isSyncing = false;

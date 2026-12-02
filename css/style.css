@@ -761,3 +761,8 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .tgt-row input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
 .tgt-all{background:var(--bg3);border-radius:var(--radius-sm);border-bottom:none;margin-bottom:4px}
 .tgt-list{max-height:40vh;overflow-y:auto;margin:6px 0 14px}
+
+/* ── ⭐ étoile « mettre dans le modèle » sur chaque valeur ── */
+.set-chip-star{cursor:pointer;margin-left:7px;font-size:14px;line-height:1;color:#94a3b8}
+.set-chip-star:hover{color:#facc15}
+.set-chip-star.on{color:#facc15}
