@@ -491,7 +491,7 @@ async function applyServerChantiers(list) {
 async function syncChantiers() {
   if (!navigator.onLine) return;
   try {
-    const res = await fetch(SCRIPT_URL + '?action=chantiers');
+    const res = await fetch( + '?action=chantiers');
     const data = await res.json();
     if (!data.error) await applyServerChantiers(data.chantiers);
   } catch (e) { console.warn('chantiers:', e); }
@@ -595,7 +595,7 @@ async function modelPickOk() {
   const remplace = sel && mode === 'remplacer' ? sel.getAttribute('data-old') : undefined;
   const ok = document.getElementById('mp-ok'); ok.disabled = true;
   try {
-    const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+    const res = await fetch(, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ action: 'modeleValeur', kind: c.kind, key: c.key, champ: c.champ, valeur: c.value, mode: mode, remplace: remplace, base: c.vals }) });
     const r = await res.json();
     if (r.error) throw new Error(r.error);
@@ -617,7 +617,7 @@ async function removeCurrentChantier() {
   if (!confirm('Retirer le chantier « ' + name + ' » de la liste ?\n\nSa configuration est supprimée.\nLes points, armoires et trames restent dans le Sheet : ils réapparaissent si un chantier du même nom est recréé.')) return;
   try {
     if (_chantiersServer) {
-      const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+      const res = await fetch(, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({ action: 'delete', sheet: 'Config', id: 'cfg:' + name }) });
       const r = await res.json();
       if (r.error && String(r.error).indexOf('not found') < 0) throw new Error(r.error);
@@ -2425,7 +2425,7 @@ async function getModeleLocal() {
 async function syncModele() {
   if (!navigator.onLine) return;
   try {
-    const res = await fetch(SCRIPT_URL + '?sheet=Config&chantier=' + encodeURIComponent(MODELE_CHANTIER));
+    const res = await fetch( + '?sheet=Config&chantier=' + encodeURIComponent(MODELE_CHANTIER));
     const data = await res.json();
     if (data.error) return;
     const row = (data.rows || []).find(r => String(r['ID']) === 'cfg:__modele');
@@ -2445,7 +2445,7 @@ async function _pushConfigRow(chantierName, id, obj) {
   if (json.length > CHUNK * 20) throw new Error('Réglages trop volumineux pour le partage — retirez des photos de trames');
   const data = { 'Chantier': chantierName, 'ID': id, 'Updated': obj.updatedAt || 0 };
   for (let i = 0; i < 20; i++) data['JSON' + (i + 1)] = json.slice(i * CHUNK, (i + 1) * CHUNK);
-  const res = await fetch(SCRIPT_URL, {
+  const res = await fetch(, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify({ action: 'upsert', sheet: 'Config', id: id, data })
@@ -2972,7 +2972,7 @@ async function loadTemplatesFromSheets(silent){
   if (!navigator.onLine) { await restoreTemplatesLocal(); return; }
   try {
     const chantier = state.chantier;
-    const res = await fetch(SCRIPT_URL + '?sheet=Trames&chantier=' + encodeURIComponent(chantier));   // uniquement les trames de CE chantier
+    const res = await fetch( + '?sheet=Trames&chantier=' + encodeURIComponent(chantier));   // uniquement les trames de CE chantier
     const data = await res.json();
     if (data.error) { if (String(data.error).indexOf('not found') >= 0) return; throw new Error(data.error); }
     if (chantier !== state.chantier) return;                // on a changé de chantier pendant la requête
@@ -3296,7 +3296,7 @@ async function pushSheetTemplates(){
   const headers = _sheetTplHeaders();
   const rows = SHEET_TEMPLATES.map(_sheetTplRow);
   try {
-    const res = await fetch(SCRIPT_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
+    const res = await fetch(, { method:'POST', headers:{'Content-Type':'text/plain'},
       body: JSON.stringify({ action:'saveTrames', chantier: state.chantier, headers, rows }) });
     const r = await res.json();
     if (r.error) throw new Error(r.error);
@@ -3311,7 +3311,7 @@ async function sheetTplPhoto(si, input){
   try {
     const blob = await downscaleToBlob(file);
     const b64 = await blobToBase64(blob);
-    const res = await fetch(SCRIPT_URL, { method:'POST', headers:{'Content-Type':'text/plain'},
+    const res = await fetch(, { method:'POST', headers:{'Content-Type':'text/plain'},
       body: JSON.stringify({ action:'tramePhoto', name:t.name, chantier: state.chantier || '', data:b64, mime:'image/jpeg' }) });
     const r = await res.json();
     if (r.error) throw new Error(r.error);
@@ -4042,7 +4042,7 @@ async function masseSetVerifie(val) {
   }
   showToast(cibles.length + ' point(s) — envoi groupé au Sheet…', '');
   try {
-    const res = await fetch(SCRIPT_URL, {
+    const res = await fetch(, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({ action: 'masse', sheet: 'Points Lumineux', ids: ids, updates: { 'Vérifié': val ? 'OUI' : '' } })
@@ -4218,7 +4218,7 @@ async function applyMasseAll() {
 updateOfflineBanner();
 
 // ── GOOGLE APPS SCRIPT CONFIG ──
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzyGccvgSpRwads2p8HMfdqzXjP4diB2zIHYJZkd-Gr7MHpw8f0T9QKSfVzs_PcRsk/exec';
 
 let syncQueue = [];
 let isSyncing = false;
