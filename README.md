@@ -57,6 +57,11 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 - *Renommer* : *Audit EP → Chantiers → Renommer un chantier* (points, armoires, trames, config et dossier Drive). Synchroniser d'abord tous les appareils.
 - *Retirer un chantier de la liste* : Réglages → « 🗑 Retirer ce chantier de la liste » (supprime seulement sa ligne Config ; points, armoires et trames restent dans le Sheet).
 
+## Dépannage
+
+- Sous le bouton de connexion, la ligne `v98 · app.js · auth.js ✓` confirme que chaque fichier de l'appli s'est chargé jusqu'au bout. Une bande rouge en bas de l'écran signale une erreur ; pour une erreur de syntaxe, elle indique aussi ce que le navigateur a reçu (taille, empreinte, ligne) et si cela diffère de ce que le serveur publie.
+- Chaque version change les adresses des fichiers (`js/app.js?v=98`…) pour éviter qu'une ancienne copie du navigateur ne soit réutilisée : en cas de nouvelle version, augmenter ce numéro dans `index.html` (3 endroits) et `VERSION` dans `sw.js`.
+
 ## Mettre en ligne (GitHub Pages)
 
 1. https://github.com/new → nom du dépôt : `AUDIT-PEEEPS`, **Public**, ne coche rien d'autre → *Create repository*.
