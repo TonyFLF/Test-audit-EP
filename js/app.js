@@ -609,6 +609,87 @@ async function modelPickOk() {
   }
 }
 
+/* ═══════════ ⭐ TRAMES DU MODÈLE ═══════════
+   Trames affectées au ★ MODÈLE dans le Sheet (onglet Trames, colonne Chantier). Elles sont copiées dans chaque NOUVEAU
+   chantier ; ici on les voit et on peut les ajouter au chantier courant (une par une ou toutes les manquantes). */
+let MODELE_TRAMES = [];
+let _modeleTramesState = 'idle';          // idle · loading · ok · offline · nonmigre · error
+async function loadModeleTrames() {
+  _modeleTramesState = 'loading';
+  if (!navigator.onLine) { _modeleTramesState = 'offline'; return; }
+  if (_chantiersServer === false) { _modeleTramesState = 'nonmigre'; return; }
+  try {
+    const res = await fetch(SCRIPT_URL + '?sheet=Trames&chantier=' + encodeURIComponent(MODELE_CHANTIER));
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    const out = [];
+    (data.rows || []).forEach(r => {
+      if (String(r['Chantier'] || '').trim() !== MODELE_CHANTIER) return;           // jamais les trames d'un autre chantier
+      const nameKey = _findHeaderKey(r, ['categorie', 'catégorie', 'nom', 'trame', 'nom de la trame']);
+      const name = String(nameKey ? r[nameKey] : (r['Catégorie'] || r['Nom'] || '')).trim();
+      if (!name) return;
+      const values = {};
+      TRAME_COL_MAP.forEach(m => { const k = _findHeaderKey(r, m.names); if (k !== null && String(r[k]).trim() !== '') values[m.field] = String(r[k]).trim(); });
+      const custom = {};
+      TRAME_CUSTOM_MAP.forEach(m => { const k = _findHeaderKey(r, m.names); if (k !== null && String(r[k]).trim() !== '') custom[m.col] = String(r[k]).trim(); });
+      const pk = _findHeaderKey(r, ['photo', 'lien photo', 'photo url', 'image', 'lien image', 'url photo']);
+      const photoRaw = pk !== null ? String(r[pk] || '').trim() : '';
+      out.push({ name: name, values: values, custom: custom, thumb: photoRaw ? driveImageUrl(photoRaw) : '' });
+    });
+    MODELE_TRAMES = out;
+    _modeleTramesState = 'ok';
+  } catch (e) { console.warn('trames du modèle:', e); _modeleTramesState = 'error'; }
+}
+function renderModeleTramesSection() {
+  if (_modeleTramesState === 'idle') loadModeleTrames().then(() => { if (currentScreen === 'settings') renderSettings(); });
+  let h = '<div class="set-section-title">⭐ Trames du modèle</div><div class="set-card">';
+  h += '<div class="set-empty" style="margin-bottom:8px">Trames affectées au <b>modèle</b> dans le Sheet. Chaque nouveau chantier les reçoit à sa création ; ici vous pouvez les ajouter à <b>' + escapeHtml(state.chantier || '') + '</b>.</div>';
+  const st = _modeleTramesState;
+  if (st === 'idle' || st === 'loading') h += '<div class="set-empty">Chargement…</div>';
+  else if (st === 'offline') h += '<div class="set-empty">Connexion requise pour afficher les trames du modèle.</div>';
+  else if (st === 'nonmigre') h += '<div class="set-empty">Sheet pas encore migré (menu Audit EP → Chantiers → Migrer).</div>';
+  else if (st === 'error') h += '<div class="set-empty">Impossible de charger les trames du modèle pour l’instant.</div>';
+  else if (!MODELE_TRAMES.length) h += '<div class="set-empty">Aucune trame dans le modèle. Dans le Sheet : onglet Trames → sélectionner des lignes → Audit EP → Chantiers → Copier les trames sélectionnées vers… → ⭐ Modèle.</div>';
+  else {
+    const ici = new Set((SHEET_TEMPLATES || []).map(t => String(t.name).toLowerCase()));
+    const manquantes = MODELE_TRAMES.filter(t => !ici.has(t.name.toLowerCase()));
+    MODELE_TRAMES.forEach((t, i) => {
+      const present = ici.has(t.name.toLowerCase());
+      const resume = Object.values(t.values || {}).slice(0, 4).join(' · ') || ((Object.keys(t.values).length + Object.keys(t.custom).length) + ' caractéristique(s)');
+      h += `<div class="set-tpl-row">
+        ${t.thumb ? `<img class="set-tpl-thumb" src="${t.thumb}" alt="">` : `<div class="set-tpl-thumb">📄</div>`}
+        <div style="flex:1;min-width:0"><div class="set-color-label" style="font-weight:600">${escapeHtml(t.name)}</div>
+        <div class="set-empty">${escapeHtml(resume)}${present ? ' · <b>déjà dans ce chantier</b>' : ''}</div></div>
+        <button class="set-mini" onclick="importModeleTrame(${i})" title="${present ? 'Remplacer la trame de ce chantier par celle du modèle' : 'Ajouter à ce chantier'}">${present ? '↻' : '＋'}</button>
+      </div>`;
+    });
+    if (manquantes.length) h += `<div class="set-add" style="margin-top:10px"><button class="set-btn" onclick="importModeleTrames()">＋ Ajouter les ${manquantes.length} trame${manquantes.length > 1 ? 's' : ''} manquante${manquantes.length > 1 ? 's' : ''} à ce chantier</button></div>`;
+  }
+  return h + '</div>';
+}
+async function importModeleTrame(i) {
+  const t = MODELE_TRAMES[i];
+  if (!t) return;
+  const present = (SHEET_TEMPLATES || []).some(x => String(x.name).toLowerCase() === t.name.toLowerCase());
+  if (present && !confirm('La trame « ' + t.name + ' » existe déjà dans ce chantier.\nLa remplacer par celle du modèle ?')) return;
+  await _importModeleTrames([t.name], present);
+}
+async function importModeleTrames() { await _importModeleTrames(null, false); }
+async function _importModeleTrames(noms, ecraser) {
+  if (!navigator.onLine) { showToast('Connexion requise', 'error'); return; }
+  if (_chantiersServer === false) { _warnNonMigre(); return; }
+  try {
+    const res = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'importerTramesModele', chantier: state.chantier, noms: noms || undefined, ecraser: !!ecraser }) });
+    const r = await res.json();
+    if (r.error) throw new Error(r.error);
+    await loadTemplatesFromSheets(true);                    // trames du chantier rechargées
+    const n = r.ajoutees + r.remplacees;
+    showToast(n ? (r.ajoutees ? r.ajoutees + ' trame' + (r.ajoutees > 1 ? 's' : '') + ' ajoutée' + (r.ajoutees > 1 ? 's' : '') : '') + (r.ajoutees && r.remplacees ? ' · ' : '') + (r.remplacees ? r.remplacees + ' remplacée' + (r.remplacees > 1 ? 's' : '') : '') + ' ✓' : 'Rien à ajouter : ce chantier a déjà ces trames', n ? 'success' : '');
+    if (currentScreen === 'settings') renderSettings();
+  } catch (e) { showToast('Échec : ' + e.message, 'error'); }
+}
+
 // Retire le chantier COURANT de la liste (depuis les Réglages : il faut être connecté)
 async function removeCurrentChantier() {
   const name = state.chantier;
@@ -675,6 +756,7 @@ async function doLogin() {
   state.chantier = chantier;
   // ── Cloisonnement : on repart de zéro, puis on ne charge QUE les données de ce chantier ──
   SHEET_TEMPLATES = [];             // les trames sont propres à chaque chantier
+  MODELE_TRAMES = []; _modeleTramesState = 'idle';
   state.points = []; state.armoires = [];
   await loadLocal();
   await loadLocalArmoires();
@@ -689,6 +771,7 @@ async function doLogin() {
   document.getElementById('bottom-nav').style.display = 'flex';
   showScreen('map');
   const _mapExistait = !!map;       // changement de chantier sans recharger la page
+  _fitPending = true;               // la carte se centrera sur CE chantier dès que ses points sont connus
   try { initMap(); }
   catch (err) {
     console.error('initMap', err);
@@ -699,11 +782,10 @@ async function doLogin() {
     try {
       removeOverlay(false); restoreOverlay();                      // plan client du nouveau chantier
       refreshMapMarkers();
-      const ll = state.points.filter(p => p.lat && p.lng).map(p => [p.lat, p.lng]);
-      if (ll.length) map.fitBounds(ll, { padding: [40, 40], maxZoom: 18 });
     } catch (e) { console.warn('rafraîchissement carte', e); }
     loadFromSheets();
   }
+  fitMapToChantier();               // points déjà présents sur l'appareil ; sinon dès l'arrivée de ceux du Sheet
   updateStatus();
 }
 
@@ -721,7 +803,7 @@ function showScreen(name) {
   if (name === 'panier') renderPanier();
   if (name === 'map') refreshMapMarkers();   // couvre aussi le rendu différé (mapDirty)
   if (name === 'armoires') renderArmoires();
-  if (name === 'settings') renderSettings();
+  if (name === 'settings') { _modeleTramesState = 'idle'; renderSettings(); }   // les trames du modèle sont relues à chaque ouverture
 }
 function goBack() {
   if (currentScreen === 'form') { showScreen('map'); return; }
@@ -730,6 +812,20 @@ function goBack() {
 }
 
 // ── MAP ──
+let _fitPending = false;     // à l'ouverture d'un chantier : centrer la carte sur ses points dès qu'ils sont là
+// Centre la carte sur les points et armoires du chantier (une seule fois par ouverture)
+function fitMapToChantier() {
+  if (!_fitPending || typeof map === 'undefined' || !map) return;
+  const ll = [];
+  (state.points || []).forEach(p => { if (p.lat && p.lng) ll.push([p.lat, p.lng]); });
+  (state.armoires || []).forEach(a => { if (a.lat && a.lng) ll.push([a.lat, a.lng]); });
+  if (!ll.length) return;                       // pas encore de données : on réessaiera quand elles arriveront
+  _fitPending = false;
+  try {
+    if (ll.length === 1) map.setView(ll[0], 18);
+    else map.fitBounds(ll, { padding: [40, 40], maxZoom: 18 });
+  } catch (e) { console.warn('centrage carte', e); }
+}
 let map, markersLayer, pointsCluster, _canvasRenderer, osmLayer, satLayer, ignLayer, baseMode = 0; // 0=Plan, 1=Satellite IGN, 2=Satellite Esri
 const markersById = new Map(); // id point → marqueur Leaflet (pour le déplacement au doigt)
 const armoireMarkersById = new Map(); // id armoire → marqueur Leaflet
@@ -2412,13 +2508,7 @@ let CONFIG = JSON.parse(JSON.stringify(CONFIG_DEFAULT));
    Chaque chantier a SA configuration (listes de choix, champs personnalisés, couleurs, ordre des champs,
    trames créées dans l'appli). Clé locale : « config:<chantier> » · Sheet : onglet Config, ligne « cfg:<chantier> ».
    Un NOUVEAU chantier démarre avec le MODÈLE (sinon avec les valeurs types de l'appli). */
-const MODELE_KEYS = ['lists', 'customFields', 'armCustomFields', 'colorField', 'colors', 'orderPL', 'orderARM'];
 function cfgKey() { return 'config:' + (state.chantier || ''); }
-function _modeleFrom(cfg) {
-  const m = {};
-  MODELE_KEYS.forEach(k => { if (cfg[k] !== undefined) m[k] = JSON.parse(JSON.stringify(cfg[k])); });
-  return m;
-}
 async function getModeleLocal() {
   try { const r = await DB.get('meta', 'modele'); return (r && r.v) ? r.v : null; } catch (e) { return null; }
 }
@@ -2454,25 +2544,6 @@ async function _pushConfigRow(chantierName, id, obj) {
   if (r.error) throw new Error(r.error);
   return true;
 }
-async function definirCommeModele() {
-  if (!state.chantier) return;
-  if (!navigator.onLine) { showToast('Connexion requise pour enregistrer le modèle', 'error'); return; }
-  if (_chantiersServer === false) { _warnNonMigre(); return; }
-  if (!confirm('Utiliser la configuration de « ' + state.chantier + ' » comme MODÈLE ?\n\n' +
-    'Les NOUVEAUX chantiers démarreront avec ces caractéristiques et valeurs (listes de choix, champs personnalisés, couleurs, ordre des champs).\n' +
-    'Les chantiers existants ne changent pas. Les trames du modèle (↗ « Affecter » sur une trame) sont indépendantes de cette copie.')) return;
-  const m = _modeleFrom(CONFIG);
-  const ancien = await getModeleLocal();
-  if (ancien && Array.isArray(ancien.templates)) m.templates = ancien.templates;     // les trames du modèle sont conservées
-  m.updatedAt = Date.now();
-  try {
-    await DB.put('meta', { k: 'modele', v: m });
-    MODELE = m;
-    await _pushConfigRow(MODELE_CHANTIER, 'cfg:__modele', m);
-    showToast('Modèle enregistré ✓ — appliqué aux nouveaux chantiers', 'success');
-  } catch (e) { showToast('Échec enregistrement du modèle : ' + e.message, 'error'); }
-}
-
 async function loadConfig() {
   let src = null, seeded = false;
   try {
@@ -3523,8 +3594,7 @@ function renderSettings() {
     <div class="set-section-title">📁 Chantier : ${_chNom}</div>
     <div class="set-card">
       <div class="set-card-title">Réglages propres à ce chantier</div>
-      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:10px">Les listes de choix, champs personnalisés, couleurs, ordre des champs et trames ci-dessous ne concernent que <b>${_chNom}</b>. Les autres chantiers ne sont pas modifiés.</div>
-      <button type="button" class="mfp-btn" style="width:100%" onclick="definirCommeModele()">⭐ Utiliser comme modèle des nouveaux chantiers</button>
+      <div style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:10px">Les listes de choix, champs personnalisés, couleurs, ordre des champs et trames ci-dessous ne concernent que <b>${_chNom}</b>. Les autres chantiers ne sont pas modifiés. Touchez l'étoile ☆ d'une valeur pour la mettre dans le <b>modèle</b> des futurs chantiers.</div>
       <button type="button" class="mfp-btn" style="width:100%;margin-top:8px;border-color:#f8717155;color:#f87171" onclick="removeCurrentChantier()">🗑 Retirer ce chantier de la liste</button>
     </div>`;
   let html = _offline_section + _chantier_section + '<div class="set-section-title">Listes de choix</div>';
@@ -3630,6 +3700,8 @@ function renderSettings() {
   }
   html += '<div class="set-add" style="margin-top:10px"><button class="set-btn" onclick="newTemplateFromSettings()">＋ Nouvelle trame</button></div>';
   html += '</div>';
+
+  html += renderModeleTramesSection();
 
   html += '<div class="set-section-title">Cartes hors-ligne</div>';
   html += `<div class="set-card">
@@ -4218,7 +4290,7 @@ async function applyMasseAll() {
 updateOfflineBanner();
 
 // ── GOOGLE APPS SCRIPT CONFIG ──
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzyGccvgSpRwads2p8HMfdqzXjP4diB2zIHYJZkd-Gr7MHpw8f0T9QKSfVzs_PcRsk/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec';
 
 let syncQueue = [];
 let isSyncing = false;
@@ -4568,6 +4640,7 @@ async function loadFromSheets(silent) {
       if (!silent) showToast('Mode hors-ligne', '');
     }
     await loadArmoiresFromSheets(silent);   // redescend aussi les armoires du Sheet
+    fitMapToChantier();                     // 1re arrivée des points du chantier → carte centrée dessus
     await syncChantiers();                  // liste des chantiers (ajouts/retraits faits ailleurs)
     await syncConfigWithSheets(silent);     // réglages de CE chantier (listes, couleurs, champs perso…)
     await loadTemplatesFromSheets(silent);  // trames du tableau "Trames" du Sheet

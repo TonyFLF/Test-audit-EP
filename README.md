@@ -49,18 +49,17 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 
 **Au quotidien**
 - *Nouveau chantier* : depuis l'appli (écran de connexion, « ＋ Nouveau chantier… ») ou depuis le Sheet (*Audit EP → Chantiers → Nouveau chantier*). Il démarre avec la configuration du ★ MODÈLE ; ensuite il est modifié sans toucher aux autres.
-- *Modèle* : c'est la configuration copiée dans chaque **nouveau** chantier. Deux façons de l'alimenter :
-  - **⭐ sur une valeur** (Réglages → listes de choix des points et des armoires, valeurs des champs personnalisés) : un panneau montre les valeurs actuelles du modèle pour cette caractéristique, puis on choisit d'**ajouter** la valeur (nouveauté) ou de **remplacer** une valeur du modèle. L'étoile est pleine (jaune) quand la valeur est déjà dans le modèle. Les chantiers existants ne changent pas.
-  - « ⭐ Utiliser comme modèle des nouveaux chantiers » (Réglages → section Chantier) : copie d'un coup toute la configuration du chantier courant dans le modèle.
-- *Trames du modèle et affectation de trames* : **uniquement depuis le Sheet**. Onglet Trames → sélectionner des lignes → *Audit EP → Chantiers → Copier les trames sélectionnées vers…* → cocher un ou plusieurs chantiers, ⭐ Modèle, ou TOUS. Une trame du même nom est remplacée dans la destination. Les trames dont la colonne *Chantier* vaut ★ MODÈLE sont copiées dans chaque nouveau chantier.
+- *Modèle* : c'est la configuration copiée dans chaque **nouveau** chantier. Il s'alimente **valeur par valeur** : étoile ☆ sur chaque valeur (Réglages → listes de choix des points et des armoires, valeurs des champs personnalisés). Un panneau montre les valeurs actuelles du modèle pour cette caractéristique, puis on choisit d'**ajouter** la valeur (nouveauté) ou de **remplacer** une valeur du modèle. L'étoile est pleine (jaune) quand la valeur est déjà dans le modèle. Les chantiers existants ne changent pas.
+- *Trames du modèle et affectation de trames* : **uniquement depuis le Sheet**. Onglet Trames → sélectionner des lignes → *Audit EP → Chantiers → Copier les trames sélectionnées vers…* → cocher un ou plusieurs chantiers, ⭐ Modèle, ou TOUS. Une trame du même nom est remplacée dans la destination. Les trames dont la colonne *Chantier* vaut ★ MODÈLE sont copiées dans chaque nouveau chantier ; elles sont aussi visibles dans l'appli (Réglages → ⭐ Trames du modèle), où l'on peut les ajouter au chantier courant (une par une, ou toutes les manquantes ; ↻ remplace une trame déjà présente).
+- *Carte* : à l'ouverture d'un chantier, la carte se centre automatiquement sur ses points et armoires (une seule fois, pour ne pas gêner si vous déplacez la carte).
 - *Valeurs déjà saisies* : une valeur enregistrée sur un point ou une armoire n'est jamais modifiée ni effacée, même si elle a été retirée de la liste de choix depuis (elle reste visible dans la fiche).
 - *Renommer* : *Audit EP → Chantiers → Renommer un chantier* (points, armoires, trames, config et dossier Drive). Synchroniser d'abord tous les appareils.
 - *Retirer un chantier de la liste* : Réglages → « 🗑 Retirer ce chantier de la liste » (supprime seulement sa ligne Config ; points, armoires et trames restent dans le Sheet).
 
 ## Dépannage
 
-- Sous le bouton de connexion, la ligne `v98 · app.js · auth.js ✓` confirme que chaque fichier de l'appli s'est chargé jusqu'au bout. Une bande rouge en bas de l'écran signale une erreur ; pour une erreur de syntaxe, elle indique aussi ce que le navigateur a reçu (taille, empreinte, ligne) et si cela diffère de ce que le serveur publie.
-- Chaque version change les adresses des fichiers (`js/app.js?v=98`…) pour éviter qu'une ancienne copie du navigateur ne soit réutilisée : en cas de nouvelle version, augmenter ce numéro dans `index.html` (3 endroits) et `VERSION` dans `sw.js`.
+- Sous le bouton de connexion, la ligne `v99 · app.js · auth.js ✓` confirme que chaque fichier de l'appli s'est chargé jusqu'au bout. Une bande rouge en bas de l'écran signale une erreur ; pour une erreur de syntaxe, elle indique aussi ce que le navigateur a reçu (taille, empreinte, ligne) et si cela diffère de ce que le serveur publie.
+- Chaque version change les adresses des fichiers (`js/app.js?v=99`…) pour éviter qu'une ancienne copie du navigateur ne soit réutilisée : en cas de nouvelle version, augmenter ce numéro dans `index.html` (3 endroits) et `VERSION` dans `sw.js`.
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -74,7 +73,7 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 ## Après une modification
 
 - Le service worker sert toujours la version la plus récente quand il y a du réseau.
-  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (actuellement `'v3'`).
+  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (actuellement `'v7'`).
 - Les données saisies restent dans le navigateur de chaque appareil (IndexedDB) tant qu'elles ne sont pas synchronisées.
   **Ne vide pas les données du site** sur un téléphone qui a des points non synchronisés.
 
