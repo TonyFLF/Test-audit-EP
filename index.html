@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="lib/MarkerCluster.css">
 <link rel="stylesheet" href="lib/MarkerCluster.Default.css">
-<link rel="stylesheet" href="css/style.css?v=98">
+<link rel="stylesheet" href="css/style.css?v=100">
 </head>
 <body>
 
@@ -116,7 +116,7 @@
     </div>
     <button class="btn-primary" onclick="doLogin()">Commencer l'audit</button>
   </div>
-  <div id="login-ver" style="margin-top:14px;font:11px/1.4 var(--font-mono,monospace);color:var(--text3,#64748b);text-align:center">v99</div>
+  <div id="login-ver" style="margin-top:14px;font:11px/1.4 var(--font-mono,monospace);color:var(--text3,#64748b);text-align:center">v100</div>
 </div>
 
 <!-- ══════════════════════════════════════════
@@ -439,7 +439,7 @@
 <div class="screen" id="screen-settings">
   <div class="settings-head">
     <div class="settings-title">Réglages</div>
-    <div class="settings-sub">Personnalise tes listes et tes champs. Les modifications s'appliquent tout de suite. · <b>v99</b></div>
+    <div class="settings-sub">Personnalise tes listes et tes champs. Les modifications s'appliquent tout de suite. · <b>v100</b></div>
   </div>
   <div class="settings-body" id="settings-body"></div>
 </div>
@@ -845,7 +845,7 @@ window.__loaded = [];
 function __mark(n) {
   window.__loaded.push(n);
   var e = document.getElementById('login-ver');
-  if (e) e.textContent = 'v99 · ' + window.__loaded.join(' · ') + ' ✓';
+  if (e) e.textContent = 'v100 · ' + window.__loaded.join(' · ') + ' ✓';
 }
 function __showErr(msg, where) {
   var b = document.getElementById('err-banner');
@@ -884,7 +884,8 @@ window.addEventListener('unhandledrejection', function (e) {
   var r = e.reason; __showErr('Promesse rejetée : ' + ((r && r.message) || r), '');
 });
 </script>
-<script src="js/app.js?v=98"></script>
-<script src="js/auth.js?v=98"></script>
+<script src="js/config.js?v=100"></script>
+<script src="js/app.js?v=100"></script>
+<script src="js/auth.js?v=100"></script>
 </body>
 </html>

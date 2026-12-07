@@ -13,16 +13,19 @@ est celui d'origine, simplement sorti de la page HTML pour pouvoir être modifi�
 | `index.html` | Écrans et structure de la page |
 | `css/style.css` | Apparence |
 | `js/app.js` | Toute la logique (carte, formulaires, photos, hors-ligne, synchronisation) |
+| `js/config.js` | **Adresse du script Google (SCRIPT_URL)** : le seul fichier à adapter pour pointer l'appli vers un autre Sheet (test / officiel). `app.js` n'a plus jamais à être modifié à la main. |
 | `js/auth.js` | Code d'accès à 4 chiffres par intervenant (pavé numérique, jeton, session expirée, connexion hors-ligne) |
 | `sw.js` | Service worker : appli utilisable hors-ligne + fonds de carte téléchargés |
 | `manifest.json` | Installation sur l'écran d'accueil |
 | `icons/` | Icônes (recréées : l'original n'était pas dans l'archive, remplace-les si tu as les tiens) |
 | `lib/` | Leaflet, MarkerCluster, proj4 (copiés en local, aucun CDN) |
 
+⚠ **`js/config.js` est propre à chaque dépôt** (test, officiel) : ne l'écrasez pas quand vous mettez à jour les autres fichiers, sinon l'appli se connecterait au mauvais Sheet. Tant qu'il contient `COLLER-ICI…`, l'appli affiche une bande rouge qui le rappelle.
+
 ## ⚠️ Point important : la base de données (Google Sheet)
 
 Les données (points, armoires, photos, chantiers) sont synchronisées avec un **script Google Apps Script**
-relié à une feuille Google Sheets. Son adresse est dans `js/app.js`, constante `SCRIPT_URL`
+relié à une feuille Google Sheets. Son adresse est dans `js/config.js`, constante `SCRIPT_URL`
 (cherche ce mot avec Ctrl + F).
 
 - Le code de ce script **n'est pas dans ce dépôt** : il vit dans le compte Google de la personne qui l'a créé.
@@ -58,8 +61,8 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 
 ## Dépannage
 
-- Sous le bouton de connexion, la ligne `v99 · app.js · auth.js ✓` confirme que chaque fichier de l'appli s'est chargé jusqu'au bout. Une bande rouge en bas de l'écran signale une erreur ; pour une erreur de syntaxe, elle indique aussi ce que le navigateur a reçu (taille, empreinte, ligne) et si cela diffère de ce que le serveur publie.
-- Chaque version change les adresses des fichiers (`js/app.js?v=99`…) pour éviter qu'une ancienne copie du navigateur ne soit réutilisée : en cas de nouvelle version, augmenter ce numéro dans `index.html` (3 endroits) et `VERSION` dans `sw.js`.
+- Sous le bouton de connexion, la ligne `v100 · app.js · auth.js ✓` confirme que chaque fichier de l'appli s'est chargé jusqu'au bout. Une bande rouge en bas de l'écran signale une erreur ; pour une erreur de syntaxe, elle indique aussi ce que le navigateur a reçu (taille, empreinte, ligne) et si cela diffère de ce que le serveur publie.
+- Chaque version change les adresses des fichiers (`js/app.js?v=100`…) pour éviter qu'une ancienne copie du navigateur ne soit réutilisée : en cas de nouvelle version, augmenter ce numéro dans `index.html` (3 endroits) et `VERSION` dans `sw.js`.
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -73,7 +76,7 @@ Après la migration, l'ancienne version de l'appli (avant les chantiers) ne peut
 ## Après une modification
 
 - Le service worker sert toujours la version la plus récente quand il y a du réseau.
-  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (actuellement `'v7'`).
+  Pour forcer la mise à jour du cache hors-ligne, change `VERSION` dans `sw.js` (actuellement `'v8'`).
 - Les données saisies restent dans le navigateur de chaque appareil (IndexedDB) tant qu'elles ne sont pas synchronisées.
   **Ne vide pas les données du site** sur un téléphone qui a des points non synchronisés.
 
