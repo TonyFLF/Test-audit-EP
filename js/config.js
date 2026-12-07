@@ -8,4 +8,4 @@
    Adresse du script d'origine de l'appli (Sheet officiel) :
    https://script.google.com/macros/s/AKfycbww2iZN21IM53ikvY1QigN9qewDYodvd3GsgGEHGBHjq34GexDIUIneUvHhNjYucCc8/exec
 */
-const SCRIPT_URL = 'COLLER-ICI-L-ADRESSE-DE-VOTRE-SCRIPT/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxtbkhWO4YB4ADqleWs8BXtnfcrtXNXOqdExKAnzFOtEbIlpv3lUPGO0oe4uRtI5VJl/exec';
